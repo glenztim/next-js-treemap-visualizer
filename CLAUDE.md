@@ -1,0 +1,162 @@
+# Next.js Map (working title)
+
+A VS Code extension that visualizes a Next.js (App Router) project as a 2D nested treemap, so the owner can see what is contained in what, which parts run on the server vs. the client, and how big each part is.
+
+The owner builds Next.js/React projects with Claude Code and wants to understand what is under the hood. This tool exists for that. It is also a learning project: see "Working agreements".
+
+## MVP definition
+
+Open the command "Show Next.js map" in a workspace containing a Next.js App Router project and get a treemap where:
+
+- the top level is the route tree (folders, layouts, pages), and under each page the components it renders are nested;
+- rectangle area reflects lines of code;
+- hovering a rectangle shows its name and file, and highlights every other place the same component is used;
+- clicking a rectangle opens the file at the right line in the editor;
+- server vs. client components are visually distinguishable.
+
+Everything else (function/hook metrics beyond the basics, stylesheets, zoom polish, live updates, Pages Router) comes after the MVP.
+
+## Current focus
+
+(Update this section as work proceeds.)
+
+- M1: route tree from the filesystem only, emitted as JSON by the `core` CLI. See Milestones.
+
+## Stack
+
+- TypeScript (strict) everywhere. npm/pnpm workspace with four packages (see Layout).
+- Extension: VS Code Extension API, bundled with esbuild (CommonJS, `vscode` external), packaged with `vsce`.
+- Webview: React + Vite. `d3-hierarchy` for layout math only; React renders the cells.
+- Parser: a TypeScript-AST library (`ts-morph` preferred) behind a `Parser` interface.
+  - TypeScript 7 shipped without a programmatic compiler API (a new API is expected in 7.1). Bundle and pin `typescript@6` for analysis. Do not upgrade the analyzer to TS 7. Check which TS versions the chosen `ts-morph` release supports before installing.
+  - The TS version of the analysed project is irrelevant; we always parse with our own pinned copy.
+- Tests: `vitest` for `core` and `shared`. `@vscode/test-electron` later.
+
+## Layout (target)
+
+```
+packages/
+  shared/      ProjectModel types, message types, pure helpers (buildInstanceTree). No platform-specific code.
+  core/        The analyzer. Pure Node. Never imports `vscode`.
+  extension/   VS Code extension host. The only package that imports `vscode`.
+  webview/     React UI. Must run in a plain browser tab.
+fixtures/      Tiny Next.js apps used as analyzer test inputs, each with an expected model snapshot.
+```
+
+The repo was scaffolded before this file was written. If the real layout differs, propose the smallest change to align it; do not restructure silently.
+
+## Architecture rules
+
+1. `core` never imports `vscode`. If logic would work without `vscode`, it does not belong in `extension`.
+2. The webview is a pure function of `ProjectModel` plus UI state. It runs in a normal browser against a `model.json` fixture, using a small wrapper around `acquireVsCodeApi()` that falls back to a shim (`openFile` just logs).
+3. The model is plain JSON: no classes, Maps, Dates or functions. All paths are project-relative POSIX paths. Lines are 1-based. Only the extension host converts to absolute paths/Uris.
+4. IDs are stable: files are their relative path, components are `path#Name` (`#default` for anonymous default exports).
+5. `core` does I/O only through a `FileSystem` interface and parsing only through a `Parser` interface, so tests use an in-memory filesystem and the parser can be swapped.
+6. Extraction is a pure function of one file (`FileFacts`). Linking is a separate stage and the only one that knows about more than one file.
+7. Errors never abort an analysis. A file that fails to parse yields empty facts plus a `Diagnostic`. Unresolved imports and dynamic JSX tags also become diagnostics so the UI can show how approximate the map is.
+8. No global state in `core`. Everything hangs off an `AnalyzeContext`; `analyzeProject` accepts an `AbortSignal`.
+9. Messages between extension and webview are typed discriminated unions in `shared`. The webview sends `ready` first; the host then sends the latest model. Messages posted before the webview loads are lost.
+10. Treat paths arriving from the webview as untrusted: reject anything resolving outside the project root.
+
+## Data contract
+
+`packages/shared/src/model.ts` is the source of truth for `ProjectModel`. Do not change its shape without asking the owner, and bump `MODEL_VERSION` on breaking changes. If the file is not in the repo yet, the owner will add it.
+
+- Four top-level parts: `routes` (a real tree), `files` and `components` (flat records keyed by ID; components form a DAG through `renders` edges), and `diagnostics`.
+- Server/client boundary lives on files, not components: `server | client | shared`, plus `boundaryReason` (`directive | inherited | none`). The per-instance answer ("is any ancestor a client boundary?") is computed in the derived view.
+- A route's special file has no separate "page component" field: its component is the one with `exportKind: 'default'`.
+- The unfolded tree is not stored. `buildInstanceTree(model, { sizeBy, maxDepth })` in `shared` unfolds the render DAG into `InstanceNode`s, one per usage. All instances of a component share one `defId`, which drives hover-highlighting. A layout's instance contains the next route level, because that fills its `children`. Guard against cycles and cap depth and total node count; mark cut-offs with `truncated`.
+
+## Analyzer (`packages/core`)
+
+Pipeline: `discover → routes → extract → link → emit`.
+
+| Stage | Input | Output | Disk | Parser |
+|---|---|---|---|---|
+| discover | root path | config (aliases, source roots, file list) | yes, via FileSystem | no |
+| routes | config + file list | `RouteNode` tree | no | no |
+| extract | one file's text | `FileFacts` | no | yes |
+| link | all facts, routes, config | resolved graph | no | no |
+| emit | graph | `ProjectModel` | no | no |
+
+Suggested layout: `fs/`, `discovery/`, `routes/`, `extract/` (with `detect/` for components, imports, jsxTags, directives, metrics), `link/` (moduleResolver, exportIndex, renderGraph, boundary, derive), `cache/`, `diagnostics.ts`, `index.ts` (`analyzeProject`), `cli.ts` (`analyze <path> > model.json`).
+
+Order of reading: `package.json` (is it Next, versions) → `tsconfig`/`jsconfig` (`paths`, `baseUrl`; use the TS config reader, it allows comments and `extends`) → `next.config.*` (static look for literal `pageExtensions`/`basePath` only; never evaluate it) → the app directory (filesystem walk, no AST) → route files → everything else under the source roots.
+
+Extraction per file: `"use client"`/`"use server"` directive; components (default export, other functions returning JSX, `memo`/`forwardRef` wrappers); imports (skip `import type` for graph purposes); JSX tags used (capitalized identifiers and member forms like `<Foo.Bar>`, with line numbers; lowercase tags are DOM); metrics (non-blank lines in the component's range, nested function count, hook calls matching `use[A-Z]`, destructured prop count); whether a layout places `{children}`.
+
+Linking: resolve imports with TypeScript module resolution over our `FileSystem` using the `tsconfig` options; build an `ExportIndex` per module that follows `export * from` and `export { X } from` chains with memoization and a cycle guard (barrel files). Propagate the client boundary over the import graph: start from every `"use client"` file; everything reachable by imports is client; reachable from both sides is `shared`. Imports from `next/*` (e.g. `Link`, `Image`) are tagged as framework leaves.
+
+Incremental: cache `FileFacts` by content hash. On a change re-extract that file and re-run `link` for the whole project. Do not build incremental linking.
+
+Defer: `next/dynamic` and `React.lazy` (should count as render edges via the import argument), higher-order components, several components per file, Pages Router.
+
+## Next.js conventions the analyzer encodes (App Router)
+
+- Folders define routes; special files define behavior: `page`, `layout`, `template`, `loading`, `error`, `global-error`, `not-found`, `default`, `route` (HTTP handler, no JSX). Metadata files (`opengraph-image`, `sitemap`, `robots`, `icon`, ...) are low priority. Root-level `proxy.ts` and `instrumentation.ts` get a node, no analysis.
+- Folder name patterns: `(group)` adds no URL segment; `[slug]`, `[...slug]`, `[[...slug]]` are dynamic/catch-all/optional catch-all; `@slot` is a parallel route (no URL segment); `(.)x`, `(..)x` are intercepting routes; `_private` folders are excluded from routing.
+- A layout wraps the page and nested layouts below it; `loading` and `error` act as boundaries around segments.
+- The app directory may be `app/` or `src/app/`. `pageExtensions` in `next.config` can change which files count.
+
+## Webview (`packages/webview`)
+
+- Pipeline: `model → buildInstanceTree(sizeBy) → d3.hierarchy → d3.treemap → flat list of cells → React`. Memoize layout on `[model, sizeBy, width, height, zoomRoot]`; render `root.descendants()` as a flat list keyed by instance `key`; wrap cells in `React.memo`.
+- Parents need visible area for their own code. Before layout, add a synthetic `self` leaf for every non-leaf node whose own value is greater than zero (add `'self'` to `InstanceNode['kind']`), and make only leaves carry weight: `.sum(d => d.children.length === 0 ? Math.max(d.value, 1) : 0)`. The self leaf is drawn as the parent's body and is not hoverable.
+- Layout settings: `treemapSquarify`, `paddingTop` about 20px for nodes with children (label strip), `paddingInner(2)`, `paddingOuter(3)`, `round(true)`.
+- Render cells as absolutely positioned HTML `div`s, not SVG (CSS handles text truncation, borders, theming). Label leaves only if roughly 48x16px or larger; do not render cells under about 4px.
+- Colours come from VS Code theme variables (`--vscode-editor-background`, `--vscode-foreground`, `--vscode-charts-*`), with depth tint via `color-mix`. Do not rely on colour alone: client-boundary cells also get a dashed border or badge.
+- Interaction: hover outlines every instance with the same `defId` and dims the rest; a details panel shows name, `file:line`, metrics, boundary, and the list of places the component is used; click sends `openFile`; double-click zooms by re-running layout with that node as root; breadcrumb and Esc zoom out. Toolbar: size by (LOC, functions, hooks, props), colour by (boundary, kind, fan-in), search, hide framework leaves.
+- Persist toolbar and zoom state with `vscode.getState()`/`setState()`, not `retainContextWhenHidden`.
+- Default to one route at a time (zoomed), not the whole project.
+
+## Extension host (`packages/extension`)
+
+Keep it thin. Responsibilities:
+
+1. Activation and discovery: command `nextMap.show`; find Next.js projects (`next.config.*`, `package.json` depending on `next`), excluding `node_modules`; QuickPick if several (multi-root, monorepos). Detection only.
+2. Own one `WebviewPanel` per project: reveal if it exists, hold the reference, HTML shell with CSP and nonce, `localResourceRoots` limited to the built webview folder, scripts via `asWebviewUri`, panel serializer for restore.
+3. Run `analyzeProject` inside `window.withProgress`, cancelling the previous run via `AbortSignal`. In-process at first; move to a worker or child process once projects are big. Keep the latest model and the `FileFacts` cache in memory per project; send `status` messages.
+4. Keep it fresh (after MVP): `FileSystemWatcher` on source roots ignoring `node_modules` and `.next`, debounce about 500 ms, coalesce bursts; changes to `tsconfig`/`next.config` trigger full re-discovery.
+5. Message bridge with typed messages: webview to host `ready`, `openFile {file, line}`, `refresh`; host to webview `model`, `status`, `diagnostics`. Resend the latest model on `ready` and when the panel becomes visible again.
+6. Open files: resolve `projectRoot + file` to a Uri, validate it stays inside the root, `showTextDocument` with a selection on the line, in `ViewColumn.Beside` so the map stays visible.
+7. Extras: Output channel for diagnostics, refresh command, `workspaceState` to remember the last project.
+
+It must not parse code, know Next.js conventions, compute layout, or hold UI state. Suggested files: `extension.ts`, `projectDetector.ts`, `mapPanel.ts`, `analysisService.ts`, `watcher.ts`, `openInEditor.ts`.
+
+Later: listen to `onDidChangeActiveTextEditor` and the cursor, and send `reveal {file, line}` so the map highlights the component being edited.
+
+## Milestones
+
+- M0, setup: workspace, build scripts, a small Next.js fixture app plus one real project as a test subject, `vitest`, F5 launch of the extension. Verify what already exists before changing anything.
+- M1, route tree (`core` only): `fs/`, `discovery/`, `routes/` with tests (table-driven classifiers for segments and files), CLI that prints the route tree as JSON. Optional: render it as a folder-level treemap in the webview from a fixture.
+- M2, MVP: `extract/` and `link/` one detector at a time (start with imports and directives), `emit`, `buildInstanceTree`, the webview (layout, hover highlight, click, details panel), extension wiring (command, panel, bridge, `openFile`). Build and install the packaged `.vsix` early in M2 to catch bundling problems.
+- M3, metrics and overlays: size by functions/hooks/props, colour by boundary/kind/fan-in, search, zoom.
+- M4, later: non-component modules (hooks, utils, actions, route handlers), stylesheets, incremental updates and watcher, Pages Router, reveal-from-editor.
+
+## Open decisions (current defaults, revisit with the owner)
+
+- Size accounting for shared components: each instance counts its own full size (area reflects usage). Label it clearly in the UI.
+- Scope: App Router only at first.
+- Granularity: the leaf is a component, not a file; a file can hold several components.
+
+## Working agreements
+
+- The owner wants to learn React/Next.js/TypeScript, not just receive generated code. Explain non-obvious choices (React, Next.js, TS, VS Code API) in a sentence or two. For M1, propose the structure and let the owner write the core logic, then review it, unless asked to implement it.
+- Work in small steps: one stage or feature at a time, with tests, and run them before calling something done.
+- Add a fixture and a test for every analyzer bug found on real code.
+- Ask before changing the data contract, restructuring packages, or adding a non-trivial dependency.
+- Keep this file current: update "Current focus", "Commands" and "Open decisions" as they change.
+
+## Commands
+
+As of M0 (before the workspace restructure). npm, no workspaces yet: root and `webview-ui/` have separate lockfiles.
+
+- install: `npm install` (root) and `npm install --prefix webview-ui`
+- build extension: `npm run compile` (tsc --noEmit + eslint + esbuild → `dist/extension.js`); production: `npm run package`
+- watch extension: `npm run watch` (tsc + esbuild in parallel)
+- build webview: `npm run build --prefix webview-ui` (→ `dist/webview/`); not called by any root script yet
+- webview dev server: `npm run dev --prefix webview-ui` (no `model.json` fixture or `acquireVsCodeApi` shim yet)
+- test: `npm test` runs `vscode-test` (mocha inside VS Code via `@vscode/test-cli`); `pretest` compiles to `out/`. No vitest yet.
+- package `.vsix`: no script and `@vscode/vsce` not installed; `npx @vscode/vsce package`
+- analyzer CLI: does not exist yet
+- run the extension: F5 ("Run Extension") in VS Code; preLaunchTask is the `watch` task (it does not build the webview)
