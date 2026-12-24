@@ -9,7 +9,7 @@ export default defineConfig({
   },
   plugins: [react()],
     build: {
-    outDir: '../dist/webview',
+    outDir: '../extension/dist/webview',
     emptyOutDir: true,
     rollupOptions: {
       output: { entryFileNames: 'index.js', assetFileNames: '[name][extname]' },

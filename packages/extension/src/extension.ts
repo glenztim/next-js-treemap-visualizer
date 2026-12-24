@@ -1,23 +1,25 @@
 import * as vscode from 'vscode';
 
 export function activate(context: vscode.ExtensionContext) {
-  // use the command ID that's already in your package.json
-  const command = vscode.commands.registerCommand('my-ext.helloWorld', () => {
+  // The ID must match "contributes.commands" in package.json.
+  const command = vscode.commands.registerCommand('nextMap.show', () => {
     const root = vscode.Uri.joinPath(context.extensionUri, 'dist', 'webview');
     const panel = vscode.window.createWebviewPanel(
-      'myView', 'My View', vscode.ViewColumn.One,
+      'nextMap', 'Next.js map', vscode.ViewColumn.One,
       { enableScripts: true, localResourceRoots: [root] }
     );
 
     const uri = (file: string) =>
       panel.webview.asWebviewUri(vscode.Uri.joinPath(root, file));
     const nonce = crypto.randomUUID();
+    const csp = panel.webview.cspSource;
 
+    // script-src also allows cspSource so that modules imported by index.js (Vite chunks) can load.
     panel.webview.html = `<!DOCTYPE html>
 <html>
 <head>
   <meta http-equiv="Content-Security-Policy"
-    content="default-src 'none'; style-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}';">
+    content="default-src 'none'; style-src ${csp}; img-src ${csp} data:; script-src 'nonce-${nonce}' ${csp};">
   <link rel="stylesheet" href="${uri('index.css')}">
 </head>
 <body>
@@ -27,7 +29,9 @@ export function activate(context: vscode.ExtensionContext) {
 </html>`;
 
     panel.webview.onDidReceiveMessage((msg) => {
-      if (msg.type === 'hello') vscode.window.showInformationMessage(msg.text);
+      if (msg.type === 'hello') {
+        vscode.window.showInformationMessage(msg.text);
+      }
     });
   });
 

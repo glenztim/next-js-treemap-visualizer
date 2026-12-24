@@ -1,64 +1,61 @@
 // See https://go.microsoft.com/fwlink/?LinkId=733558
-// for the documentation about the tasks.json format
 {
 	"version": "2.0.0",
 	"tasks": [
 		{
-            "label": "watch",
-            "dependsOn": [
-                "npm: watch:tsc",
-                "npm: watch:esbuild"
-            ],
-            "presentation": {
-                "reveal": "never"
-            },
-            "group": {
-                "kind": "build",
-                "isDefault": true
-            }
-        },
-        {
-            "type": "npm",
-            "script": "watch:esbuild",
-            "group": "build",
-            "problemMatcher": "$esbuild-watch",
-            "isBackground": true,
-            "label": "npm: watch:esbuild",
-            "presentation": {
-                "group": "watch",
-                "reveal": "never"
-            }
-        },
+			"label": "watch",
+			"dependsOrder": "sequence",
+			"dependsOn": ["build libs", "build webview", "watch extension"],
+			"presentation": { "reveal": "never" },
+			"problemMatcher": [],
+			"group": { "kind": "build", "isDefault": true }
+		},
 		{
-            "type": "npm",
-            "script": "watch:tsc",
-            "group": "build",
-            "problemMatcher": "$tsc-watch",
-            "isBackground": true,
-            "label": "npm: watch:tsc",
-            "presentation": {
-                "group": "watch",
-                "reveal": "never"
-            }
-        },
+			"label": "build libs",
+			"type": "npm",
+			"script": "build:libs",
+			"problemMatcher": "$tsc",
+			"presentation": { "reveal": "silent" }
+		},
+		{
+			"label": "build webview",
+			"type": "npm",
+			"script": "build",
+			"path": "packages/webview",
+			"problemMatcher": [],
+			"presentation": { "reveal": "silent" }
+		},
+		{
+			"label": "watch extension",
+			"dependsOn": ["npm: watch:tsc", "npm: watch:esbuild"],
+			"problemMatcher": []
+		},
+		{
+			"type": "npm",
+			"script": "watch:esbuild",
+			"path": "packages/extension",
+			"problemMatcher": "$esbuild-watch",
+			"isBackground": true,
+			"label": "npm: watch:esbuild",
+			"presentation": { "group": "watch", "reveal": "never" }
+		},
+		{
+			"type": "npm",
+			"script": "watch:tsc",
+			"path": "packages/extension",
+			"problemMatcher": "$tsc-watch",
+			"isBackground": true,
+			"label": "npm: watch:tsc",
+			"presentation": { "group": "watch", "reveal": "never" }
+		},
 		{
 			"type": "npm",
 			"script": "watch-tests",
+			"path": "packages/extension",
 			"problemMatcher": "$tsc-watch",
 			"isBackground": true,
-			"presentation": {
-				"reveal": "never",
-				"group": "watchers"
-			},
+			"presentation": { "reveal": "never", "group": "watchers" },
 			"group": "build"
-		},
-		{
-			"label": "tasks: watch-tests",
-			"dependsOn": [
-				"npm: watch",
-				"npm: watch-tests"
-			],
-			"problemMatcher": []
 		}
 	]
 }

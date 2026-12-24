@@ -1,5 +1,4 @@
-declare function acquireVsCodeApi(): { postMessage(msg: unknown): void };
-const vscode = acquireVsCodeApi(); // outside the component, so it runs only once
+import { vscode } from './vscodeApi';
 
 function App() {
   return (

@@ -14,18 +14,20 @@
   "contributes": {
     "commands": [
       {
-        "command": "next-js-treemap-visualizer.helloWorld",
-        "title": "Hello World"
+        "command": "nextMap.show",
+        "title": "Show Next.js map"
       }
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run package",
+    "vscode:prepublish": "npm run build:webview && npm run package",
+    "build:webview": "npm run build -w @nextmap/webview",
     "compile": "npm run check-types && npm run lint && node esbuild.js",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
     "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "vsix": "vsce package --no-dependencies",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
@@ -36,14 +38,11 @@
   "devDependencies": {
     "@types/vscode": "^1.150.0",
     "@types/mocha": "^10.0.10",
-    "@types/node": "24.x",
-    "typescript-eslint": "^8.61.1",
-    "eslint": "^10.5.0",
     "esbuild": "^0.28.1",
     "npm-run-all": "^4.1.5",
-    "typescript": "^6.0.3",
     "@vscode/test-cli": "^0.0.15",
-    "@vscode/test-electron": "^3.0.0"
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^3.0.0"
   },
   "overrides": {
     "diff": "^8.0.4",

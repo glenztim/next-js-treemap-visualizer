@@ -1,7 +1,4 @@
-// A launch configuration that compiles the extension and then opens it inside a new window
-// Use IntelliSense to learn about possible attributes.
-// Hover to view descriptions of existing attributes.
-// For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+// Compiles the extension (and builds the webview once), then opens it in a new VS Code window.
 {
 	"version": "0.2.0",
 	"configurations": [
@@ -10,10 +7,10 @@
 			"type": "extensionHost",
 			"request": "launch",
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}"
+				"--extensionDevelopmentPath=${workspaceFolder}/packages/extension"
 			],
 			"outFiles": [
-				"${workspaceFolder}/dist/**/*.js"
+				"${workspaceFolder}/packages/extension/dist/**/*.js"
 			],
 			"preLaunchTask": "${defaultBuildTask}"
 		}

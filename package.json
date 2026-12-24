@@ -1,0 +1,28 @@
+{
+  "name": "nextmap-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/shared",
+    "packages/core",
+    "packages/webview",
+    "packages/extension"
+  ],
+  "scripts": {
+    "build": "npm run build:libs && npm run build -w @nextmap/webview && npm run compile -w next-js-treemap-visualizer",
+    "build:libs": "tsc -b packages/core",
+    "watch:libs": "tsc -b packages/core --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:extension": "npm test -w next-js-treemap-visualizer",
+    "lint": "eslint packages/shared/src packages/core/src packages/extension/src && npm run lint -w @nextmap/webview",
+    "analyze": "node packages/core/dist/cli.js analyze",
+    "vsix": "npm run vsix -w next-js-treemap-visualizer"
+  },
+  "devDependencies": {
+    "@types/node": "24.x",
+    "eslint": "^10.5.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.61.1",
+    "vitest": "^4.0.0"
+  }
+}

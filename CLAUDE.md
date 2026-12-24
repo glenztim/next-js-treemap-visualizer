@@ -20,11 +20,14 @@ Everything else (function/hook metrics beyond the basics, stylesheets, zoom poli
 
 (Update this section as work proceeds.)
 
-- M1: route tree from the filesystem only, emitted as JSON by the `core` CLI. See Milestones.
+- M0 done (workspace restructure, vitest, fixture, F5).
+- M1 in progress: route tree from the filesystem only. Scaffolded in `packages/core`: FS (implemented), discovery and routes (stubs with failing table-driven tests, owner implements), CLI.
+- `packages/shared/src/model.ts` is a DRAFT v1 written by Claude from the Data contract section; the owner is reviewing it.
+- Real test subject: `C:/Users/timgl/projects/kinokarte` (src/app, route groups, route handlers). Run with `NEXTMAP_REAL_PROJECT=<path> npm test`.
 
 ## Stack
 
-- TypeScript (strict) everywhere. npm/pnpm workspace with four packages (see Layout).
+- TypeScript (strict) everywhere. npm workspace with four packages (see Layout). `shared` and `core` are ESM (`module: nodenext`), built with `tsc -b` (project references); the extension is CommonJS and bundles them with esbuild.
 - Extension: VS Code Extension API, bundled with esbuild (CommonJS, `vscode` external), packaged with `vsce`.
 - Webview: React + Vite. `d3-hierarchy` for layout math only; React renders the cells.
 - Parser: a TypeScript-AST library (`ts-morph` preferred) behind a `Parser` interface.
@@ -32,7 +35,7 @@ Everything else (function/hook metrics beyond the basics, stylesheets, zoom poli
   - The TS version of the analysed project is irrelevant; we always parse with our own pinned copy.
 - Tests: `vitest` for `core` and `shared`. `@vscode/test-electron` later.
 
-## Layout (target)
+## Layout
 
 ```
 packages/
@@ -40,10 +43,10 @@ packages/
   core/        The analyzer. Pure Node. Never imports `vscode`.
   extension/   VS Code extension host. The only package that imports `vscode`.
   webview/     React UI. Must run in a plain browser tab.
-fixtures/      Tiny Next.js apps used as analyzer test inputs, each with an expected model snapshot.
+fixtures/      Tiny Next.js apps used as analyzer test inputs (files only, never installed). basic-app is the first.
 ```
 
-The repo was scaffolded before this file was written. If the real layout differs, propose the smallest change to align it; do not restructure silently.
+Root files: `tsconfig.base.json` (shared/core settings), `vitest.config.mts`, `eslint.config.mjs` (shared, core, extension; webview has its own). Do not restructure silently.
 
 ## Architecture rules
 
@@ -149,14 +152,16 @@ Later: listen to `onDidChangeActiveTextEditor` and the cursor, and send `reveal 
 
 ## Commands
 
-As of M0 (before the workspace restructure). npm, no workspaces yet: root and `webview-ui/` have separate lockfiles.
+npm workspaces, one lockfile at the root. Run from the repo root.
 
-- install: `npm install` (root) and `npm install --prefix webview-ui`
-- build extension: `npm run compile` (tsc --noEmit + eslint + esbuild → `dist/extension.js`); production: `npm run package`
-- watch extension: `npm run watch` (tsc + esbuild in parallel)
-- build webview: `npm run build --prefix webview-ui` (→ `dist/webview/`); not called by any root script yet
-- webview dev server: `npm run dev --prefix webview-ui` (no `model.json` fixture or `acquireVsCodeApi` shim yet)
-- test: `npm test` runs `vscode-test` (mocha inside VS Code via `@vscode/test-cli`); `pretest` compiles to `out/`. No vitest yet.
-- package `.vsix`: no script and `@vscode/vsce` not installed; `npx @vscode/vsce package`
-- analyzer CLI: does not exist yet
-- run the extension: F5 ("Run Extension") in VS Code; preLaunchTask is the `watch` task (it does not build the webview)
+- install: `npm install`
+- build all: `npm run build` (`tsc -b` for shared+core → vite build of the webview into `packages/extension/dist/webview` → extension type-check, lint, esbuild)
+- build shared+core only: `npm run build:libs` (watch: `npm run watch:libs`)
+- test: `npm test` (vitest, shared+core); watch: `npm run test:watch`
+- real-project smoke test: `NEXTMAP_REAL_PROJECT=C:/path/to/app npm test`
+- extension tests (mocha in VS Code): `npm run test:extension`
+- lint: `npm run lint`
+- webview dev server (browser): `npm run dev -w @nextmap/webview` (no `model.json` fixture yet)
+- analyzer CLI: `npm run build:libs`, then `node packages/core/dist/cli.js analyze <path-to-next-app> > routes.json` (or `npm run analyze -- <path>`)
+- package `.vsix`: `npm run vsix` (needs a `publisher` in `packages/extension/package.json` first)
+- run the extension: F5 ("Run Extension"); the default build task builds shared+core and the webview once, then watches the extension
