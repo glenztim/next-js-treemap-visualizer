@@ -21,7 +21,8 @@ Everything else (function/hook metrics beyond the basics, stylesheets, zoom poli
 (Update this section as work proceeds.)
 
 - M0 done (workspace restructure, vitest, fixture, F5).
-- M1 in progress: route tree from the filesystem only. Scaffolded in `packages/core`: FS (implemented), discovery and routes (stubs with failing table-driven tests, owner implements), CLI.
+- M1 (route tree from the filesystem only) is implemented in `packages/core`: FS, discovery, routes, CLI; all tests pass. The folder-level treemap in the webview (optional) is not done.
+- Owner decision: also follow a `pageExtensions` variable and its `.push()` calls (no evaluation). Files that count only through a conditional push get `RouteFile.conditional: true` (kinokarte's admin pages). The webview should display these differently.
 - `packages/shared/src/model.ts` is a DRAFT v1 written by Claude from the Data contract section; the owner is reviewing it.
 - Real test subject: `C:/Users/timgl/projects/kinokarte` (src/app, route groups, route handlers). Run with `NEXTMAP_REAL_PROJECT=<path> npm test`.
 

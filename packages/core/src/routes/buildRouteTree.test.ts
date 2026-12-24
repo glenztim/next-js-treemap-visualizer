@@ -132,6 +132,17 @@ describe('buildRouteTree', () => {
     expect(find(tree, 'app/docs')?.files).toEqual([{ kind: 'page', file: 'app/docs/page.mdx' }]);
   });
 
+  it('marks files that only count because of a conditional page extension', () => {
+    const { tree } = build(['app/page.tsx', 'app/admin/page.admin.tsx'], {
+      pageExtensions: ['tsx', 'admin.tsx'],
+      conditionalPageExtensions: ['admin.tsx'],
+    });
+    expect(tree.files).toStrictEqual([{ kind: 'page', file: 'app/page.tsx' }]);
+    expect(find(tree, 'app/admin')?.files).toStrictEqual([
+      { kind: 'page', file: 'app/admin/page.admin.tsx', conditional: true },
+    ]);
+  });
+
   it('sorts children by segment name', () => {
     const { tree } = build(['app/b/page.tsx', 'app/a/page.tsx', 'app/(group)/c/page.tsx', 'app/[id]/page.tsx']);
     expect(tree.children.map((c) => c.segment)).toEqual(['(group)', '[id]', 'a', 'b']);
@@ -172,6 +183,11 @@ describe('buildRouteTree', () => {
     it('reports two pages with the same URL', () => {
       const { diagnostics } = build(['app/(a)/about/page.tsx', 'app/(b)/about/page.tsx']);
       expect(diagnostics).toEqual([expect.objectContaining({ severity: 'error', code: 'routes/duplicate-url' })]);
+    });
+
+    it('does not treat a page in a parallel slot as a duplicate', () => {
+      const { diagnostics } = build(['app/feed/page.tsx', 'app/feed/@modal/page.tsx']);
+      expect(diagnostics).toEqual([]);
     });
 
     it('does not treat an intercepting route as a duplicate', () => {

@@ -42,6 +42,33 @@ describe('discoverProject', () => {
     expect(config.basePath).toBeUndefined();
   });
 
+  it('warns when pageExtensions cannot be read from the config', async () => {
+    const { config, diagnostics } = await discover({
+      '/repo/package.json': pkg(),
+      '/repo/next.config.ts': `export default { pageExtensions: getExtensions() };`,
+      '/repo/app/page.tsx': '',
+    });
+    expect(config.pageExtensions).toEqual(['tsx', 'ts', 'jsx', 'js']);
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ code: 'discovery/unreadable-page-extensions', file: 'next.config.ts' }),
+    ]);
+  });
+
+  it('passes on conditional page extensions', async () => {
+    const { config, diagnostics } = await discover({
+      '/repo/package.json': pkg(),
+      '/repo/next.config.ts': [
+        `const pageExtensions: string[] = ['tsx'];`,
+        `if (process.env.VERCEL === undefined) pageExtensions.push('admin.tsx');`,
+        `export default { pageExtensions };`,
+      ].join('\n'),
+      '/repo/app/page.tsx': '',
+    });
+    expect(config.pageExtensions).toEqual(['tsx', 'admin.tsx']);
+    expect(config.conditionalPageExtensions).toEqual(['admin.tsx']);
+    expect(diagnostics).toEqual([]);
+  });
+
   it('finds root files next to app/', async () => {
     const { config } = await discover({
       '/repo/package.json': pkg(),

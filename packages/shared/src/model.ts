@@ -96,6 +96,11 @@ export type RouteFileKind = SpecialFileKind | MetadataFileKind | RootFileKind;
 export interface RouteFile {
   kind: RouteFileKind;
   file: FileId;
+  /**
+   * Set when the file is only a route under a condition in next.config (a `pageExtensions` entry
+   * pushed inside an `if`), so it may be missing from some builds, e.g. the public deployment.
+   */
+  conditional?: boolean;
 }
 
 export interface RouteNode {

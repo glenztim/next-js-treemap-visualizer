@@ -1,5 +1,17 @@
 import type { RootFileKind } from '@nextmap/shared';
 
+/** Every file name that counts. There are few enough to list them all. */
+const ROOT_FILES: ReadonlyMap<string, RootFileKind> = new Map<string, RootFileKind>([
+  ['proxy.ts', 'proxy'],
+  ['proxy.js', 'proxy'],
+  ['middleware.ts', 'proxy'],
+  ['middleware.js', 'proxy'],
+  ['instrumentation.ts', 'instrumentation'],
+  ['instrumentation.js', 'instrumentation'],
+  ['instrumentation-client.ts', 'instrumentation-client'],
+  ['instrumentation-client.js', 'instrumentation-client'],
+]);
+
 /**
  * Classifies ONE file name that sits next to the app directory (project root, or `src/` when
  * the app directory is `src/app`). Pure; no filesystem.
@@ -12,5 +24,5 @@ import type { RootFileKind } from '@nextmap/shared';
  * Anything else → null.
  */
 export function classifyRootFile(fileName: string): RootFileKind | null {
-  throw new Error(`TODO(M1): classifyRootFile(${JSON.stringify(fileName)})`);
+  return ROOT_FILES.get(fileName) ?? null;
 }

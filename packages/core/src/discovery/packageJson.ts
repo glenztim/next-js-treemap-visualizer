@@ -12,5 +12,28 @@ export interface NextInfo {
  * Returns undefined if the text is not valid JSON (the caller turns that into a diagnostic).
  */
 export function readNextInfo(packageJsonText: string): NextInfo | undefined {
-  throw new Error('TODO(M1): readNextInfo');
+  let parsed: unknown;
+  try {
+    // Some Windows editors start files with an invisible "byte order mark" JSON.parse rejects.
+    parsed = JSON.parse(packageJsonText.replace(/^\uFEFF/, ''));
+  } catch {
+    return undefined;
+  }
+  if (!isObject(parsed)) {
+    return undefined;
+  }
+
+  const version = [parsed.dependencies, parsed.devDependencies]
+    .map((dependencies) => (isObject(dependencies) ? dependencies.next : undefined))
+    .find((value) => typeof value === 'string');
+
+  return {
+    name: typeof parsed.name === 'string' ? parsed.name : undefined,
+    isNext: version !== undefined,
+    nextVersion: version,
+  };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
