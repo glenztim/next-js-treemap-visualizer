@@ -11,6 +11,7 @@ import {
   type NextConfigLiterals,
 } from './nextConfig.js';
 import { readNextInfo, type NextInfo } from './packageJson.js';
+import { readPathAliases, type PathAliases } from './tsconfig.js';
 import { walkFiles } from './walk.js';
 
 export interface ProjectConfig {
@@ -31,11 +32,15 @@ export interface ProjectConfig {
   rootFiles: string[];
   /** Project-relative paths of every file under appDir, sorted. */
   appFiles: string[];
+  /** Every file in the project (without SKIPPED_DIRS): what imports can resolve to. */
+  projectFiles: string[];
+  /** Import aliases from tsconfig/jsconfig; {} if there are none. */
+  aliases: PathAliases;
 }
 
 /**
  * Discovery stage (the only stage in M1 that touches the disk, via ctx.fs).
- * Order: package.json → next.config.* → app directory → files.
+ * Order: package.json → tsconfig/jsconfig → next.config.* → app directory → files.
  *
  * - No package.json, or invalid JSON → isNext false + diagnostic 'discovery/no-package-json'
  *   or 'discovery/invalid-package-json'. Keep going where possible.
@@ -45,10 +50,12 @@ export interface ProjectConfig {
  */
 export async function discoverProject(ctx: AnalyzeContext, root: string): Promise<ProjectConfig> {
   const info = await readPackageJson(ctx, root);
+  const aliases = await readPathAliases(ctx, root);
   const nextConfig = await readNextConfig(ctx, root);
   const appDir = await findAppDir(ctx.fs, root);
 
   let appFiles: string[] = [];
+  let projectFiles: string[] = [];
   let rootFiles: string[] = [];
   if (appDir === undefined) {
     addDiagnostic(ctx, {
@@ -57,7 +64,8 @@ export async function discoverProject(ctx: AnalyzeContext, root: string): Promis
       message: 'No app/ or src/app/ directory. Only the App Router is supported.',
     });
   } else {
-    appFiles = await walkFiles(ctx, joinPath(root, appDir), root);
+    projectFiles = await walkFiles(ctx, root, root);
+    appFiles = projectFiles.filter((file) => file.startsWith(`${appDir}/`));
     rootFiles = await findRootFiles(ctx, root, dirname(appDir));
   }
 
@@ -72,6 +80,8 @@ export async function discoverProject(ctx: AnalyzeContext, root: string): Promis
     basePath: nextConfig.basePath,
     rootFiles,
     appFiles,
+    projectFiles,
+    aliases,
   };
 }
 

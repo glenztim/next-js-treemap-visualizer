@@ -14,12 +14,17 @@ export interface Cell {
   isLeaf: boolean;
 }
 
-const LABEL_STRIP = 20;
+// Padding is in pixels, so every nesting level takes the same absolute space and deep leaves lose
+// proportionally more area. Keep these small; the label strip fits one line of 11px text.
+const LABEL_STRIP = 16;
+const PADDING_INNER = 1;
+const PADDING_OUTER = 2;
 const MIN_CELL = 4;
 
 /**
  * A treemap only gives area to leaves. So a parent with code of its own gets an extra `self` leaf
- * that reserves room for it. Returns a new tree; the input is not changed.
+ * that reserves room for it. The webview draws it as the "own code" block (kind 'self').
+ * Returns a new tree; the input is not changed.
  */
 function withSelfLeaves(node: InstanceNode): InstanceNode {
   if (node.children.length === 0) {
@@ -44,17 +49,17 @@ export function layoutCells(tree: InstanceNode, width: number, height: number): 
     .sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
 
   const positioned = treemap<InstanceNode>()
-    .tile(treemapSquarify)
+    // Aim for squares; d3's default (the golden ratio) leaves more thin strips.
+    .tile(treemapSquarify.ratio(1))
     .size([width, height])
-    .paddingInner(2)
+    .paddingInner(PADDING_INNER)
     // paddingOuter also sets the top padding, so paddingTop has to come after it.
-    .paddingOuter(3)
+    .paddingOuter(PADDING_OUTER)
     .paddingTop((d) => (d.children ? LABEL_STRIP : 0))
     .round(true)(root);
 
   return positioned
     .descendants()
-    .filter((d) => d.data.kind !== 'self')
     .map((d) => ({
       node: d.data,
       x: d.x0,

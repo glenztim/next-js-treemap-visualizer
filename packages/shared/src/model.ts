@@ -144,6 +144,17 @@ export interface RenderEdge {
   target: ComponentId;
   /** Line of the JSX tag in the rendering component's file. */
   line: number;
+  /**
+   * Set when the tag stands inside the JSX element of another project component, as its children
+   * or in one of its props: `Navbar` in `<Providers><Navbar /></Providers>`. The value is the index,
+   * in the SAME `renders` array, of the edge to that enclosing component (always a smaller index).
+   *
+   * The target is then passed in: the rendering component creates it and the wrapper only places it,
+   * the wrapper does not render it itself. DOM elements, fragments and tags that are not project
+   * components (npm packages, unresolved imports) are skipped when looking for the enclosing edge.
+   * Absent for a tag that stands directly in the component's own output.
+   */
+  enclosedBy?: number;
 }
 
 export interface ComponentInfo {

@@ -78,15 +78,41 @@ body {
   background: color-mix(in srgb, var(--background), var(--vscode-charts-blue, #3794ff) 28%);
 }
 
+/*
+ * The "own code" block of a parent: the lines of the parent itself, as opposed to what it contains.
+ * pointer-events: none lets hover and click reach the parent cell underneath.
+ */
+.cell-leaf.cell-self {
+  pointer-events: none;
+  background: color-mix(in srgb, var(--background), var(--foreground) 14%);
+  border-color: color-mix(in srgb, var(--foreground) 14%, var(--background));
+}
+
+.cell-self .cell-label {
+  font-style: italic;
+  opacity: 0.75;
+}
+
+/*
+ * Passed in (see RenderEdge.enclosedBy): shown inside a wrapper that does not render it itself.
+ * An inset bar, so it does not clash with the border styles used for other markers.
+ */
+.cell-passed {
+  box-shadow: inset 3px 0 0 var(--vscode-charts-purple, #b180d7);
+}
+
 /* Files that exist only in some builds (see RouteFile.conditional). */
 .cell-conditional {
   border-style: dotted;
   border-color: var(--vscode-charts-orange, #d18616);
 }
 
+/* 14px line + 2px padding = the 16px label strip in layout.ts */
 .cell-label {
   display: block;
-  padding: 1px 4px;
+  padding: 1px 3px;
+  font-size: 11px;
+  line-height: 14px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

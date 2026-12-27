@@ -1,6 +1,6 @@
 // The unfolded tree the treemap is drawn from. It is derived from a ProjectModel on demand and
 // never stored (CLAUDE.md, "Data contract").
-import type { ComponentId, FileId, ProjectModel, RouteFile, RouteNode } from './model.js';
+import type { ComponentId, ComponentInfo, FileId, ProjectModel, RouteFile, RouteNode } from './model.js';
 
 /** `self` is the synthetic leaf the webview adds for a parent's own code. */
 export type InstanceKind = 'route' | 'component' | 'framework' | 'external' | 'self';
@@ -22,8 +22,13 @@ export interface InstanceNode {
   runsOn?: 'server' | 'client';
   /** See RouteFile.conditional. */
   conditional?: boolean;
-  /** true if children were cut off by a cycle or a cap. Filled from step 3 on. */
+  /** true if children were cut off by a cycle or a cap. */
   truncated?: boolean;
+  /**
+   * true if this instance is shown inside a wrapper that does not render it itself: the wrapper
+   * only places it, as `children` or in a prop (see RenderEdge.enclosedBy).
+   */
+  passedIn?: boolean;
 }
 
 export interface BuildOptions {
@@ -31,56 +36,136 @@ export interface BuildOptions {
   maxDepth?: number;
 }
 
+const MAX_DEPTH = 20;
+const MAX_NODES = 5000;
+
+/** What one unfolding run carries along. */
+interface Unfold {
+  model: ProjectModel;
+  maxDepth: number;
+  /** Component instances that may still be created. */
+  nodesLeft: number;
+}
+
 /**
  * Turns the model into the tree that gets drawn. Pure: does not change `model`.
  *
- * Step 1 (routes only; see instanceTree.test.ts for the exact cases):
- * - Every RouteNode becomes a node of kind 'route' with value 0. Its name is the folder name;
- *   the app directory has segment "", so use its id ("app" or "src/app") there.
- * - Its children are: first one leaf per RouteFile (in model order), then one node per child
- *   route (in model order).
- * - A file leaf has kind 'component', the file name ("page.tsx") as name, `file`, line 1 and the
- *   file's `loc` as value (0 if the file is not in model.files). Copy `conditional` if set.
- * - Keys must be unique in the whole tree. Paths already are.
- *
- * Steps 3 and 4 replace the file leaves with components and what they render.
+ * - Every RouteNode becomes a node of kind 'route' with value 0, named after its folder (the app
+ *   directory has segment "", so its id is used). Its file leaves come first, then its child routes.
+ * - A file node is named after the file and contains what the file's default export renders. It is
+ *   sized by that component's own lines, so imports, `metadata` and other exports do not count. A file
+ *   without a component (route.ts, an image) is sized by the whole file.
+ * - Every JSX usage becomes its own instance, sized by the component's own lines. All instances of
+ *   one component share a `defId`.
+ * - A usage with `enclosedBy` goes inside the instance of that enclosing component, marked
+ *   `passedIn`. Its own subtree is still unfolded from the component that renders it.
+ * - A component that is already among its own ancestors, or is beyond a cap, is left out and its
+ *   parent is marked `truncated`.
  */
-
-function fileLeaf(model: ProjectModel, routeFile: RouteFile): InstanceNode {
-  // key: the path        name: the part after the last "/"
-  // file: the path       line: 1
-  // value: the file's loc, or 0     children: []
-  // conditional: only if set
-  return {
-    key: routeFile.id,
-    kind: 'component',
-    name: routeFile.id.split('/').pop() || '',
-    value: routeFile.loc || 0,
-    children: [],
-    file: routeFile.id,
-    line: 1,
-    conditional: routeFile.conditional,
-  };
+export function buildInstanceTree(model: ProjectModel, options: BuildOptions = {}): InstanceNode {
+  const state: Unfold = { model, maxDepth: options.maxDepth ?? MAX_DEPTH, nodesLeft: MAX_NODES };
+  return routeToNode(state, model.routes);
 }
 
-function routeToNode(model: ProjectModel, route: RouteNode): InstanceNode {
-  // 1. leaves    = route.files    → fileLeaf each
-  // 2. subRoutes = route.children → routeToNode each
-  // 3. return a 'route' node with children [...leaves, ...subRoutes]
-  const leaves = route.files.map((file) => fileLeaf(model, file));
-  const subRoutes = route.children.map((child) => routeToNode(model, child));
+function routeToNode(state: Unfold, route: RouteNode): InstanceNode {
+  const files = route.files.map((file) => fileNode(state, file));
+  const subRoutes = route.children.map((child) => routeToNode(state, child));
   return {
     key: route.id,
     kind: 'route',
-    name: route.id.split('/').pop() || '',
+    name: route.segment || route.id,
     value: 0,
-    children: [...leaves, ...subRoutes],
+    children: [...files, ...subRoutes],
   };
 }
 
-export function buildInstanceTree(model: ProjectModel, options: BuildOptions = {}): InstanceNode {
-  // TODO(you): implement. `options` is not needed until step 3.
-  void model;
-  void options;
-  throw new Error('buildInstanceTree is not implemented yet');
+function fileNode(state: Unfold, routeFile: RouteFile): InstanceNode {
+  const path = routeFile.file;
+  const info = state.model.files[path]; // missing for images and unreadable files
+  const component = info?.components
+    .map((id) => state.model.components[id])
+    .find((candidate) => candidate?.exportKind === 'default');
+
+  return {
+    key: path,
+    kind: 'component',
+    name: path.split('/').pop() ?? path,
+    value: component?.metrics.loc ?? info?.loc ?? 0,
+    file: path,
+    line: 1,
+    ...(routeFile.conditional && { conditional: true }),
+    ...(component
+      ? { defId: component.id, ...rendered(state, component, path, new Set()) }
+      : { children: [] }),
+  };
+}
+
+/** The instances `component` renders. `ancestors` are the components above it. */
+function rendered(
+  state: Unfold,
+  component: ComponentInfo,
+  parentKey: string,
+  ancestors: ReadonlySet<ComponentId>,
+): Pick<InstanceNode, 'children' | 'truncated'> {
+  const chain = new Set(ancestors).add(component.id);
+  const children: InstanceNode[] = [];
+  /** The instance made for each edge (by edge index), so a passed-in usage can be put inside it. */
+  const nodeOfEdge = new Map<number, InstanceNode>();
+  let truncated = false;
+
+  component.renders.forEach((edge, index) => {
+    const target = state.model.components[edge.target];
+    if (!target) {
+      return;
+    }
+    if (chain.has(target.id) || chain.size > state.maxDepth || state.nodesLeft <= 0) {
+      truncated = true;
+      return;
+    }
+    state.nodesLeft--;
+    // The index keeps two usages of the same component apart.
+    const key = `${parentKey}>${index}:${target.id}`;
+    // The subtree is unfolded with the chain of the RENDERING component: the wrapper that holds a
+    // passed-in usage is not its ancestor in the render graph.
+    const node: InstanceNode = {
+      key,
+      kind: target.kind,
+      name: target.name,
+      value: target.metrics.loc,
+      defId: target.id,
+      file: target.file,
+      line: target.startLine,
+      ...rendered(state, target, key, chain),
+    };
+    nodeOfEdge.set(index, node);
+
+    const wrapper = enclosingNode(component, nodeOfEdge, edge.enclosedBy);
+    if (wrapper) {
+      node.passedIn = true;
+      // After what the wrapper renders itself.
+      wrapper.children.push(node);
+    } else {
+      children.push(node);
+    }
+  });
+
+  return truncated ? { children, truncated } : { children };
+}
+
+/**
+ * The instance an edge goes inside. If the enclosing edge was left out (a cycle or a cap), the next
+ * one up is tried; undefined means the usage stands at the top of the component's output.
+ */
+function enclosingNode(
+  component: ComponentInfo,
+  nodeOfEdge: ReadonlyMap<number, InstanceNode>,
+  enclosedBy: number | undefined,
+): InstanceNode | undefined {
+  for (let edge = enclosedBy; edge !== undefined; edge = component.renders[edge]?.enclosedBy) {
+    const node = nodeOfEdge.get(edge);
+    if (node) {
+      return node;
+    }
+  }
+  return undefined;
 }

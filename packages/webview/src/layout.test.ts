@@ -19,19 +19,35 @@ describe('layoutCells', () => {
     expect(area(cells.big!) / area(cells.small!)).toBeCloseTo(3, 0);
   });
 
+  it('aims for squares, not strips', () => {
+    const files = ['a', 'b', 'c', 'd'].map((key) => node(key, 10));
+    const cells = layoutCells(node('root', 0, files), 400, 400).filter((c) => c.isLeaf);
+    expect(cells).toHaveLength(4);
+    for (const { width, height } of cells) {
+      expect(Math.max(width / height, height / width)).toBeLessThan(1.2);
+    }
+  });
+
   it('places children inside their parent, below the label strip', () => {
     const cells = byKey(layoutCells(node('root', 0, [node('child', 10)]), 400, 300));
     const { root, child } = cells;
-    expect(child!.y).toBeGreaterThanOrEqual(root!.y + 20);
+    expect(child!.y).toBeGreaterThanOrEqual(root!.y + 16);
     expect(child!.x).toBeGreaterThan(root!.x);
     expect(child!.x + child!.width).toBeLessThan(root!.x + root!.width);
   });
 
-  it("reserves room for a parent's own code without drawing a cell for it", () => {
+  it("draws a parent's own code as a 'self' block as big as its lines", () => {
     const withOwnCode = byKey(layoutCells(node('root', 100, [node('child', 100)]), 800, 600));
     const without = byKey(layoutCells(node('root', 0, [node('child', 100)]), 800, 600));
-    expect(Object.keys(withOwnCode)).toEqual(['root', 'child']);
+    expect(Object.keys(withOwnCode).sort()).toEqual(['child', 'root', 'root/self']);
+    expect(withOwnCode['root/self']).toMatchObject({ isLeaf: true, node: { kind: 'self', value: 100 } });
     expect(area(withOwnCode.child!) / area(without.child!)).toBeCloseTo(0.5, 1);
+    expect(area(withOwnCode['root/self']!) / area(withOwnCode.child!)).toBeCloseTo(1, 1);
+  });
+
+  it('draws a node without code of its own (a route folder) with no self block', () => {
+    const keys = layoutCells(node('root', 0, [node('child', 10)]), 400, 300).map((c) => c.node.key);
+    expect(keys).toEqual(['root', 'child']);
   });
 
   it('keeps an empty leaf visible', () => {

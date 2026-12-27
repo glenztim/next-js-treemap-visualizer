@@ -32,7 +32,27 @@ describe('discoverProject', () => {
       basePath: '/shop',
       rootFiles: ['src/proxy.ts'],
       appFiles: ['src/app/layout.tsx', 'src/app/page.tsx'],
+      projectFiles: [
+        'next.config.ts',
+        'package.json',
+        'src/app/layout.tsx',
+        'src/app/page.tsx',
+        'src/components/button.tsx',
+        'src/proxy.ts',
+      ],
+      aliases: {},
     });
+    expect(diagnostics).toEqual([]);
+  });
+
+  it('reads import aliases through a relative "extends", with comments', async () => {
+    const { config, diagnostics } = await discover({
+      '/repo/package.json': pkg(),
+      '/repo/app/page.tsx': '',
+      '/repo/config/base.json': '{ "compilerOptions": { "paths": { "@/*": ["../src/*"] } } }',
+      '/repo/tsconfig.json': '{\n  // shared settings\n  "extends": "./config/base",\n}',
+    });
+    expect(config.aliases).toEqual({ paths: { '@/*': ['../src/*'] }, pathsBase: '/repo/config' });
     expect(diagnostics).toEqual([]);
   });
 

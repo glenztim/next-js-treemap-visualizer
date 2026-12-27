@@ -13,7 +13,7 @@ describe('analyzeProject', () => {
       '/repo/app/favicon.ico': 'binary',
     });
     const model = await analyzeProject('/repo', { fs });
-    expect(model).toMatchObject({ version: MODEL_VERSION, name: 'demo', components: {}, diagnostics: [] });
+    expect(model).toMatchObject({ version: MODEL_VERSION, name: 'demo', diagnostics: [] });
     expect(Object.keys(model.files)).toEqual(['app/page.tsx']);
     expect(model.files['app/page.tsx']?.loc).toBe(3);
   });
@@ -36,5 +36,133 @@ describe('analyzeProject', () => {
     const fs = createMemoryFileSystem({ '/repo/package.json': packageJson, '/repo/app/page.tsx': '' });
     const signal = AbortSignal.abort();
     await expect(analyzeProject('/repo', { fs, signal })).rejects.toThrow();
+  });
+});
+
+describe('analyzeProject: components', () => {
+  // The shape of a real project: src/app, components outside it, an "@/" alias.
+  const layout = [
+    `import { Navbar } from "@/components/layout/Navbar";`,
+    `import Link from "next/link";`,
+    `export default function RootLayout({ children }) {`,
+    `  return (`,
+    `    <body>`,
+    `      <Navbar />`,
+    `      <Link href="/">Home</Link>`,
+    `      {children}`,
+    `    </body>`,
+    `  );`,
+    `}`,
+  ].join('\n');
+
+  async function analyze(files: Record<string, string>) {
+    const fs = createMemoryFileSystem({
+      '/repo/package.json': packageJson,
+      '/repo/tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+      '/repo/src/app/layout.tsx': layout,
+      ...files,
+    });
+    return analyzeProject('/repo', { fs });
+  }
+
+  const navbar = 'src/components/layout/Navbar.tsx';
+
+  it('links <Navbar /> in the root layout to the component behind the alias', async () => {
+    const model = await analyze({ [`/repo/${navbar}`]: 'export function Navbar() {\n  return <nav />;\n}' });
+
+    expect(model.components['src/app/layout.tsx#RootLayout']).toMatchObject({
+      exportKind: 'default',
+      renders: [{ target: `${navbar}#Navbar`, line: 6 }],
+    });
+    expect(model.components[`${navbar}#Navbar`]).toMatchObject({
+      name: 'Navbar',
+      file: navbar,
+      kind: 'component',
+      exportKind: 'named',
+      startLine: 1,
+      endLine: 3,
+    });
+    expect(model.files[navbar]).toMatchObject({ loc: 3, components: [`${navbar}#Navbar`] });
+    // next/link is a package: no edge and no warning yet.
+    expect(model.diagnostics).toEqual([]);
+  });
+
+  it('follows relative default imports and renders inside what it finds', async () => {
+    const model = await analyze({
+      [`/repo/${navbar}`]: "import Menu from './menu';\nexport const Navbar = () => <Menu />;",
+      '/repo/src/components/layout/menu/index.jsx': 'export default () => <ul />;',
+    });
+    const menu = 'src/components/layout/menu/index.jsx#default';
+    expect(model.components[`${navbar}#Navbar`]?.renders).toEqual([{ target: menu, line: 2 }]);
+    expect(model.components[menu]).toMatchObject({ name: 'index', exportKind: 'default' });
+  });
+
+  describe('wrappers (RenderEdge.enclosedBy)', () => {
+    const wrapped = [
+      `import { Providers } from "@/components/Providers";`,
+      `import { Navbar } from "@/components/layout/Navbar";`,
+      `import { ThemeProvider } from "next-themes";`,
+      `import { Footer } from "@/components/Footer";`,
+      `export default function RootLayout({ children }) {`,
+      `  return (`,
+      `    <ThemeProvider>`,
+      `      <Providers>`,
+      `        <div><Navbar /></div>`,
+      `        {children}`,
+      `      </Providers>`,
+      `      <Footer />`,
+      `    </ThemeProvider>`,
+      `  );`,
+      `}`,
+    ].join('\n');
+    const component = (name: string) => `export function ${name}({ children }) { return <div>{children}</div>; }`;
+
+    it('points a passed-in component at the edge of the project component around it', async () => {
+      const model = await analyze({
+        '/repo/src/app/layout.tsx': wrapped,
+        [`/repo/${navbar}`]: component('Navbar'),
+        '/repo/src/components/Providers.tsx': component('Providers'),
+        '/repo/src/components/Footer.tsx': component('Footer'),
+      });
+      // The npm ThemeProvider is not an edge, so Footer is not nested in anything.
+      expect(model.components['src/app/layout.tsx#RootLayout']?.renders).toEqual([
+        { target: 'src/components/Providers.tsx#Providers', line: 8 },
+        { target: `${navbar}#Navbar`, line: 9, enclosedBy: 0 },
+        { target: 'src/components/Footer.tsx#Footer', line: 12 },
+      ]);
+    });
+
+    it('walks past a tag that did not become an edge', async () => {
+      const model = await analyze({
+        '/repo/src/app/layout.tsx': wrapped.replace('<ThemeProvider>', '<Missing><ThemeProvider>'),
+        [`/repo/${navbar}`]: component('Navbar'),
+        '/repo/src/components/Providers.tsx': component('Providers'),
+        '/repo/src/components/Footer.tsx': component('Footer'),
+      });
+      expect(model.components['src/app/layout.tsx#RootLayout']?.renders[1]).toMatchObject({ enclosedBy: 0 });
+    });
+  });
+
+  it('does not read files that nobody renders', async () => {
+    const model = await analyze({
+      [`/repo/${navbar}`]: 'export function Navbar() { return <nav />; }',
+      '/repo/scripts/seed.ts': 'export const seed = 1;',
+    });
+    expect(Object.keys(model.files).sort()).toEqual(['src/app/layout.tsx', navbar]);
+  });
+
+  it('reports an import that points nowhere', async () => {
+    const model = await analyze({});
+    expect(model.diagnostics).toEqual([
+      expect.objectContaining({ code: 'link/unresolved-import', file: 'src/app/layout.tsx', line: 6 }),
+    ]);
+  });
+
+  it('reports a barrel file it cannot follow yet', async () => {
+    const model = await analyze({
+      [`/repo/${navbar}`]: "export { Navbar } from './NavbarImpl';",
+      '/repo/src/components/layout/NavbarImpl.tsx': 'export function Navbar() { return <nav />; }',
+    });
+    expect(model.diagnostics.map((d) => d.code)).toEqual(['link/unresolved-component']);
   });
 });

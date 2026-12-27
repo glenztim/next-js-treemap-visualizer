@@ -1,10 +1,12 @@
-import { MODEL_VERSION, type Diagnostic, type ProjectModel, type RouteNode } from '@nextmap/shared';
+import { MODEL_VERSION, type Diagnostic, type FileId, type ProjectModel, type RouteNode } from '@nextmap/shared';
 import { createContext } from './context.js';
 import { addDiagnostic } from './diagnostics.js';
 import { discoverProject, type ProjectConfig } from './discovery/discover.js';
-import { emitRouteFiles } from './emit/emitFiles.js';
+import { collectFileFacts } from './extract/collectFacts.js';
 import type { FileSystem } from './fs/FileSystem.js';
 import { createNodeFileSystem } from './fs/nodeFileSystem.js';
+import { linkComponents } from './link/linkComponents.js';
+import { createModuleResolver } from './link/moduleResolver.js';
 import { buildRouteTree } from './routes/buildRouteTree.js';
 
 export type { AnalyzeContext } from './context.js';
@@ -35,6 +37,11 @@ export async function analyzeRoutes(root: string, options: AnalyzeOptions = {}):
   return { config, routes, diagnostics: ctx.diagnostics };
 }
 
+/** Every file the route tree mentions. */
+function routeFilePaths(node: RouteNode): FileId[] {
+  return [...node.files.map((f) => f.file), ...node.children.flatMap(routeFilePaths)];
+}
+
 /**
  * The whole analysis, as far as it exists. `root` is an absolute POSIX path.
  * Rejects only when `signal` aborts; every other problem becomes a diagnostic.
@@ -55,14 +62,17 @@ export async function analyzeProject(root: string, options: AnalyzeOptions = {})
     config.appDir === undefined
       ? { id: 'app', segment: '', info: { kind: 'static', urlPart: null }, urlPath: '/', files: [], children: [] }
       : buildRouteTree(config, ctx);
-  const files = await emitRouteFiles(ctx, root, routes);
+  // extract, starting at the route files, then link.
+  const resolver = createModuleResolver(config);
+  const facts = await collectFileFacts(ctx, root, routeFilePaths(routes), resolver);
+  const { files, components } = linkComponents(ctx, facts, resolver);
 
   return {
     version: MODEL_VERSION,
     name: config.name,
     routes,
     files,
-    components: {},
+    components,
     diagnostics: ctx.diagnostics,
   };
 }

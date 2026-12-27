@@ -15,11 +15,20 @@ const CellBox = memo(function CellBox({ cell }: { cell: Cell }) {
     `cell-${node.kind}`,
     isLeaf ? 'cell-leaf' : 'cell-parent',
     node.conditional ? 'cell-conditional' : '',
+    node.passedIn ? 'cell-passed' : '',
     file ? 'cell-clickable' : '',
   ].join(' ');
   // --depth is a CSS variable that the stylesheet turns into a background tint.
   const style = { left: x, top: y, width, height, '--depth': Math.min(depth, 6) } as CSSProperties;
-  const details = [file ?? node.name, `${node.value} lines`, node.conditional ? 'only in some builds' : '']
+  // The own-code block of a parent has no name of its own.
+  const label = node.kind === 'self' ? 'own code' : node.name;
+  const details = [
+    node.name,
+    file,
+    `${node.value} lines`,
+    node.conditional ? 'only in some builds' : '',
+    node.passedIn ? 'passed in: the component around it only places it, it does not render it' : '',
+  ]
     .filter(Boolean)
     .join('\n');
 
@@ -30,7 +39,7 @@ const CellBox = memo(function CellBox({ cell }: { cell: Cell }) {
       title={details}
       onClick={file ? () => vscode.postMessage({ type: 'openFile', file, line }) : undefined}
     >
-      {width >= MIN_LABEL_WIDTH && height >= MIN_LABEL_HEIGHT && <span className="cell-label">{node.name}</span>}
+      {width >= MIN_LABEL_WIDTH && height >= MIN_LABEL_HEIGHT && <span className="cell-label">{label}</span>}
     </div>
   );
 });

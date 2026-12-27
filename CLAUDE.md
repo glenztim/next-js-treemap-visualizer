@@ -23,8 +23,11 @@ Everything else (function/hook metrics beyond the basics, stylesheets, zoom poli
 - M0 done (workspace restructure, vitest, fixture, F5).
 - M1 (route tree from the filesystem only) is implemented in `packages/core`: FS, discovery, routes, CLI.
 - M2 in progress, step by step: (1) route-tree treemap end to end, (2) server/client boundary, (3) components inside pages, (4) `next/dynamic` and library leaves, (5) hover, details panel, minimal zoom, (6) pass on kinokarte.
-  - Step 1: wiring done (`analyzeProject`, messages, webview, extension, `.vsix`). Waiting on the owner to implement `buildInstanceTree` in `packages/shared/src/instanceTree.ts`; its tests fail until then.
-- Who writes what in M2: Claude writes wiring and extraction; the owner writes `buildInstanceTree`, client boundary propagation and the hover-highlight state (Claude provides stubs and failing tests, then reviews).
+  - Step 1 done.
+  - Step 3 (components) is being done before step 2, in these sub-steps: (a) direct imports, so `layout.tsx` shows `Navbar` — done; (b) layouts contain the route levels below them; (c) barrel files, `<Foo.Bar>`, `memo`/`forwardRef`, classes, several components per file, dynamic tags; (d) `next/*` and package leaves, `next/dynamic`. Then step 2.
+  - Only files reachable from a route file through rendered components are parsed.
+  - Sizing: a route file is sized by its default component's own lines (`metrics.loc`); the whole file only if it has no component. A parent's own code is drawn as a labelled "own code" block (the `self` leaf, `pointer-events: none`). Padding is small (16px label strip, 1px inner, 2px outer) because it is fixed pixels per nesting level and so distorts area per line at depth. Cells under 4px are still dropped.
+  - Nesting: `RenderEdge.enclosedBy` (optional, owner-approved addition, `MODEL_VERSION` unchanged) is the index of the enclosing project component's edge, so `<Providers><Navbar /></Providers>` shows Navbar inside Providers, with `InstanceNode.passedIn`. Only project components count as wrappers (npm packages and unresolved tags are skipped). Next up: step 2, then `next/dynamic` so MapView appears.
 - Owner decisions for M2: parser is the `typescript` compiler API (no `ts-morph`); npm package components appear as small `external` leaves. Moved into M2: `next/dynamic`, several components per file, minimal zoom. `"use server"` files stop client propagation; the "client ancestor" rule resets where a layout's `{children}` begins.
 - Owner decision: also follow a `pageExtensions` variable and its `.push()` calls (no evaluation). Files that count only through a conditional push get `RouteFile.conditional: true` (kinokarte's admin pages). The webview should display these differently.
 - `packages/shared/src/model.ts` is a DRAFT v1 written by Claude from the Data contract section; the owner is reviewing it.
@@ -110,7 +113,7 @@ Defer: `next/dynamic` and `React.lazy` (should count as render edges via the imp
 
 - Pipeline: `model → buildInstanceTree(sizeBy) → d3.hierarchy → d3.treemap → flat list of cells → React`. Memoize layout on `[model, sizeBy, width, height, zoomRoot]`; render `root.descendants()` as a flat list keyed by instance `key`; wrap cells in `React.memo`.
 - Parents need visible area for their own code. Before layout, add a synthetic `self` leaf for every non-leaf node whose own value is greater than zero (add `'self'` to `InstanceNode['kind']`), and make only leaves carry weight: `.sum(d => d.children.length === 0 ? Math.max(d.value, 1) : 0)`. The self leaf is drawn as the parent's body and is not hoverable.
-- Layout settings: `treemapSquarify`, `paddingTop` about 20px for nodes with children (label strip), `paddingInner(2)`, `paddingOuter(3)`, `round(true)`.
+- Layout settings: `treemapSquarify.ratio(1)` (fewer thin cells than d3's golden-ratio default), `paddingTop` about 20px for nodes with children (label strip), `paddingInner(2)`, `paddingOuter(3)`, `round(true)`.
 - Render cells as absolutely positioned HTML `div`s, not SVG (CSS handles text truncation, borders, theming). Label leaves only if roughly 48x16px or larger; do not render cells under about 4px.
 - Colours come from VS Code theme variables (`--vscode-editor-background`, `--vscode-foreground`, `--vscode-charts-*`), with depth tint via `color-mix`. Do not rely on colour alone: client-boundary cells also get a dashed border or badge.
 - Interaction: hover outlines every instance with the same `defId` and dims the rest; a details panel shows name, `file:line`, metrics, boundary, and the list of places the component is used; click sends `openFile`; double-click zooms by re-running layout with that node as root; breadcrumb and Esc zoom out. Toolbar: size by (LOC, functions, hooks, props), colour by (boundary, kind, fan-in), search, hide framework leaves.
@@ -149,7 +152,8 @@ Later: listen to `onDidChangeActiveTextEditor` and the cursor, and send `reveal 
 
 ## Working agreements
 
-- The owner wants to learn React/Next.js/TypeScript, not just receive generated code. Explain non-obvious choices (React, Next.js, TS, VS Code API) in a sentence or two. For M1, propose the structure and let the owner write the core logic, then review it, unless asked to implement it.
+- Always communicate in English.
+- Claude implements, the owner reviews. Consult the owner before important architectural decisions.
 - Work in small steps: one stage or feature at a time, with tests, and run them before calling something done.
 - Add a fixture and a test for every analyzer bug found on real code.
 - Ask before changing the data contract, restructuring packages, or adding a non-trivial dependency.
