@@ -1,4 +1,4 @@
-import { MODEL_VERSION } from '@nextmap/shared';
+import { buildInstanceTree, MODEL_VERSION } from '@nextmap/shared';
 import { describe, expect, it } from 'vitest';
 import { createMemoryFileSystem } from './fs/memoryFileSystem.js';
 import { analyzeProject } from './index.js';
@@ -141,6 +141,17 @@ describe('analyzeProject: components', () => {
       });
       expect(model.components['src/app/layout.tsx#RootLayout']?.renders[1]).toMatchObject({ enclosedBy: 0 });
     });
+  });
+
+  it('gives a tree with the pages inside the layout, next to what the layout renders', async () => {
+    const model = await analyze({
+      [`/repo/${navbar}`]: 'export function Navbar() { return <nav />; }',
+      '/repo/src/app/page.tsx': 'export default function Page() { return <main />; }',
+    });
+    const [layoutNode, ...others] = buildInstanceTree(model).children;
+    expect(others).toEqual([]);
+    expect(layoutNode?.name).toBe('layout.tsx');
+    expect(layoutNode?.children.map((c) => c.name)).toEqual(['Navbar', 'page.tsx']);
   });
 
   it('does not read files that nobody renders', async () => {

@@ -91,6 +91,112 @@ describe('buildInstanceTree (step 1: routes and files)', () => {
   });
 });
 
+describe('buildInstanceTree: layouts contain what is below them', () => {
+  const file = (kind: RouteNode['files'][number]['kind'], path: string) => ({ kind, file: path });
+
+  function withRoutes(routes: RouteNode): ProjectModel {
+    return { ...model(), routes, files: {} };
+  }
+
+  /** Indented names, one per line: easier to compare than nested objects. */
+  function outline(node: InstanceNode, indent = ''): string[] {
+    return [indent + node.name, ...node.children.flatMap((child) => outline(child, indent + '  '))];
+  }
+
+  it('puts the files and folders a layout wraps inside it', () => {
+    const routes = route(
+      'app',
+      '',
+      [
+        file('layout', 'app/layout.tsx'),
+        file('template', 'app/template.tsx'),
+        file('error', 'app/error.tsx'),
+        file('loading', 'app/loading.tsx'),
+        file('not-found', 'app/not-found.tsx'),
+        file('page', 'app/page.tsx'),
+      ],
+      [route('app/blog', 'blog', [file('page', 'app/blog/page.tsx')])],
+    );
+    expect(outline(buildInstanceTree(withRoutes(routes)))).toEqual([
+      'app',
+      '  layout.tsx',
+      '    template.tsx',
+      '    error.tsx',
+      '    loading.tsx',
+      '    not-found.tsx',
+      '    page.tsx',
+      '    blog',
+      '      page.tsx',
+    ]);
+  });
+
+  it('leaves out of the layout what Next.js does not render into it', () => {
+    const routes = route(
+      'app',
+      '',
+      [
+        file('favicon', 'app/favicon.ico'),
+        file('global-error', 'app/global-error.tsx'),
+        file('layout', 'app/layout.tsx'),
+        file('page', 'app/page.tsx'),
+        file('sitemap', 'app/sitemap.ts'),
+        file('proxy', 'proxy.ts'),
+      ],
+      [
+        // Only route handlers, two levels down: they never pass through a layout.
+        route('app/api', 'api', [], [route('app/api/geo', 'geo', [file('route', 'app/api/geo/route.ts')])]),
+      ],
+    );
+    expect(outline(buildInstanceTree(withRoutes(routes)))).toEqual([
+      'app',
+      '  favicon.ico',
+      '  global-error.tsx',
+      '  layout.tsx',
+      '    page.tsx',
+      '  sitemap.ts',
+      '  proxy.ts',
+      '  api',
+      '    geo',
+      '      route.ts',
+    ]);
+  });
+
+  it('nests layouts, and looks through folders that have none', () => {
+    const routes = route(
+      'app',
+      '',
+      [file('layout', 'app/layout.tsx')],
+      [
+        route(
+          'app/(site)',
+          '(site)',
+          [file('layout', 'app/(site)/layout.tsx')],
+          [route('app/(site)/docs', 'docs', [], [route('app/(site)/docs/a', 'a', [file('page', 'app/(site)/docs/a/page.tsx')])])],
+        ),
+      ],
+    );
+    expect(outline(buildInstanceTree(withRoutes(routes)))).toEqual([
+      'app',
+      '  layout.tsx',
+      '    (site)',
+      '      layout.tsx',
+      '        docs',
+      '          a',
+      '            page.tsx',
+    ]);
+  });
+
+  it('keeps what the layout itself renders, and its own size', () => {
+    const layout = 'src/app/layout.tsx#Layout';
+    const nav = 'src/nav.tsx#Navbar';
+    const input = withComponents({ [layout]: [nav], [nav]: [] });
+    input.routes.files.push({ kind: 'layout', file: 'src/app/layout.tsx' });
+    const node = buildInstanceTree(input).children.find((c) => c.name === 'layout.tsx')!;
+    expect(node).toMatchObject({ value: 10, defId: layout });
+    expect(node.children.map((c) => c.name)).toEqual(['Navbar', 'page.tsx', 'admin']);
+  });
+});
+
 /** model() plus components: `renders` maps a component ID to the IDs it renders. */
 function withComponents(renders: Record<string, string[]>): ProjectModel {
   const result = model();

@@ -1,6 +1,14 @@
 // The unfolded tree the treemap is drawn from. It is derived from a ProjectModel on demand and
 // never stored (CLAUDE.md, "Data contract").
-import type { ComponentId, ComponentInfo, FileId, ProjectModel, RouteFile, RouteNode } from './model.js';
+import type {
+  ComponentId,
+  ComponentInfo,
+  FileId,
+  ProjectModel,
+  RouteFile,
+  RouteFileKind,
+  RouteNode,
+} from './model.js';
 
 /** `self` is the synthetic leaf the webview adds for a parent's own code. */
 export type InstanceKind = 'route' | 'component' | 'framework' | 'external' | 'self';
@@ -51,7 +59,9 @@ interface Unfold {
  * Turns the model into the tree that gets drawn. Pure: does not change `model`.
  *
  * - Every RouteNode becomes a node of kind 'route' with value 0, named after its folder (the app
- *   directory has segment "", so its id is used). Its file leaves come first, then its child routes.
+ *   directory has segment "", so its id is used). Its file nodes come first, then its child routes.
+ * - A folder's `layout` contains what Next.js renders into its `{children}`: the files in
+ *   WRAPPED_BY_LAYOUT and every child route with UI, after what the layout renders itself.
  * - A file node is named after the file and contains what the file's default export renders. It is
  *   sized by that component's own lines, so imports, `metadata` and other exports do not count. A file
  *   without a component (route.ts, an image) is sized by the whole file.
@@ -67,15 +77,54 @@ export function buildInstanceTree(model: ProjectModel, options: BuildOptions = {
   return routeToNode(state, model.routes);
 }
 
+/**
+ * The special files Next.js renders into the `{children}` of the layout in the same folder. Not in
+ * here: `global-error` replaces the root layout, a `route` handler never passes through a layout, and
+ * metadata and root files are not rendered at all.
+ */
+const WRAPPED_BY_LAYOUT: ReadonlySet<RouteFileKind> = new Set<RouteFileKind>([
+  'template',
+  'error',
+  'loading',
+  'not-found',
+  'forbidden',
+  'unauthorized',
+  'page',
+  'default',
+]);
+
+/** true if anything in this folder or below is rendered into a layout above it. */
+function rendersUI(route: RouteNode): boolean {
+  return (
+    route.files.some((file) => file.kind === 'layout' || WRAPPED_BY_LAYOUT.has(file.kind)) ||
+    route.children.some(rendersUI)
+  );
+}
+
 function routeToNode(state: Unfold, route: RouteNode): InstanceNode {
-  const files = route.files.map((file) => fileNode(state, file));
-  const subRoutes = route.children.map((child) => routeToNode(state, child));
+  const layout = route.files.find((file) => file.kind === 'layout');
+  const layoutNode = layout && fileNode(state, layout);
+  /** What stands in the folder itself, and what goes into its layout (the same list without one). */
+  const own: InstanceNode[] = [];
+  const wrapped = layoutNode ? layoutNode.children : own;
+
+  for (const file of route.files) {
+    if (layoutNode && file === layout) {
+      own.push(layoutNode);
+    } else {
+      (WRAPPED_BY_LAYOUT.has(file.kind) ? wrapped : own).push(fileNode(state, file));
+    }
+  }
+  for (const child of route.children) {
+    (rendersUI(child) ? wrapped : own).push(routeToNode(state, child));
+  }
+
   return {
     key: route.id,
     kind: 'route',
     name: route.segment || route.id,
     value: 0,
-    children: [...files, ...subRoutes],
+    children: own,
   };
 }
 
