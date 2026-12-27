@@ -16,6 +16,7 @@
     "test:extension": "npm test -w next-js-treemap-visualizer",
     "lint": "eslint packages/shared/src packages/core/src packages/extension/src && npm run lint -w @nextmap/webview",
     "analyze": "node packages/core/dist/cli.js analyze",
+    "dev:model": "npm run build:libs && node packages/core/dist/cli.js analyze fixtures/basic-app --out packages/webview/src/dev/model.json",
     "vsix": "npm run vsix -w next-js-treemap-visualizer"
   },
   "devDependencies": {

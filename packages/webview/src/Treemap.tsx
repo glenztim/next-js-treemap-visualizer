@@ -1,0 +1,41 @@
+import { memo, type CSSProperties } from 'react';
+import type { Cell } from './layout';
+import { vscode } from './vscodeApi';
+
+const MIN_LABEL_WIDTH = 48;
+const MIN_LABEL_HEIGHT = 16;
+
+/** memo: a cell is only re-rendered when its own `cell` object changes. */
+const CellBox = memo(function CellBox({ cell }: { cell: Cell }) {
+  const { node, x, y, width, height, depth, isLeaf } = cell;
+  const { file, line = 1 } = node;
+
+  const className = [
+    'cell',
+    `cell-${node.kind}`,
+    isLeaf ? 'cell-leaf' : 'cell-parent',
+    node.conditional ? 'cell-conditional' : '',
+    file ? 'cell-clickable' : '',
+  ].join(' ');
+  // --depth is a CSS variable that the stylesheet turns into a background tint.
+  const style = { left: x, top: y, width, height, '--depth': Math.min(depth, 6) } as CSSProperties;
+  const details = [file ?? node.name, `${node.value} lines`, node.conditional ? 'only in some builds' : '']
+    .filter(Boolean)
+    .join('\n');
+
+  return (
+    <div
+      className={className}
+      style={style}
+      title={details}
+      onClick={file ? () => vscode.postMessage({ type: 'openFile', file, line }) : undefined}
+    >
+      {width >= MIN_LABEL_WIDTH && height >= MIN_LABEL_HEIGHT && <span className="cell-label">{node.name}</span>}
+    </div>
+  );
+});
+
+/** A flat list of absolutely positioned boxes. The nesting is only visual. */
+export function Treemap({ cells }: { cells: Cell[] }) {
+  return cells.map((cell) => <CellBox key={cell.node.key} cell={cell} />);
+}

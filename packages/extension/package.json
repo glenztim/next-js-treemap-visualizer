@@ -3,6 +3,7 @@
   "displayName": "Next.JS Treemap Visualizer",
   "description": "An extension that allows you to view your Next.JS project in an interactive treemap to understand how your components are nested.",
   "version": "0.0.1",
+  "publisher": "local",
   "engines": {
     "vscode": "^1.150.0"
   },
@@ -20,20 +21,25 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run build:webview && npm run package",
+    "vscode:prepublish": "npm run build:libs && npm run build:webview && npm run package",
+    "build:libs": "tsc -b ../core",
     "build:webview": "npm run build -w @nextmap/webview",
     "compile": "npm run check-types && npm run lint && node esbuild.js",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
     "package": "npm run check-types && npm run lint && node esbuild.js --production",
-    "vsix": "vsce package --no-dependencies",
+    "vsix": "vsce package --no-dependencies --allow-missing-repository --skip-license",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "check-types": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vscode-test"
+  },
+  "dependencies": {
+    "@nextmap/core": "*",
+    "@nextmap/shared": "*"
   },
   "devDependencies": {
     "@types/vscode": "^1.150.0",

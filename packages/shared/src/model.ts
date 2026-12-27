@@ -149,9 +149,10 @@ export interface RenderEdge {
 export interface ComponentInfo {
   id: ComponentId;
   name: string;
-  /** For framework leaves (next/link, next/image) this is the module specifier, not a project path. */
+  /** For framework and external leaves this is the module specifier, not a project path. */
   file: FileId;
-  kind: 'component' | 'framework';
+  /** 'framework' is from next/*, 'external' from any other npm package. Both are leaves. */
+  kind: 'component' | 'framework' | 'external';
   exportKind: 'default' | 'named' | 'none';
   startLine: number;
   endLine: number;

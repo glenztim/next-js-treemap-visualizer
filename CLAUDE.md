@@ -21,7 +21,11 @@ Everything else (function/hook metrics beyond the basics, stylesheets, zoom poli
 (Update this section as work proceeds.)
 
 - M0 done (workspace restructure, vitest, fixture, F5).
-- M1 (route tree from the filesystem only) is implemented in `packages/core`: FS, discovery, routes, CLI; all tests pass. The folder-level treemap in the webview (optional) is not done.
+- M1 (route tree from the filesystem only) is implemented in `packages/core`: FS, discovery, routes, CLI.
+- M2 in progress, step by step: (1) route-tree treemap end to end, (2) server/client boundary, (3) components inside pages, (4) `next/dynamic` and library leaves, (5) hover, details panel, minimal zoom, (6) pass on kinokarte.
+  - Step 1: wiring done (`analyzeProject`, messages, webview, extension, `.vsix`). Waiting on the owner to implement `buildInstanceTree` in `packages/shared/src/instanceTree.ts`; its tests fail until then.
+- Who writes what in M2: Claude writes wiring and extraction; the owner writes `buildInstanceTree`, client boundary propagation and the hover-highlight state (Claude provides stubs and failing tests, then reviews).
+- Owner decisions for M2: parser is the `typescript` compiler API (no `ts-morph`); npm package components appear as small `external` leaves. Moved into M2: `next/dynamic`, several components per file, minimal zoom. `"use server"` files stop client propagation; the "client ancestor" rule resets where a layout's `{children}` begins.
 - Owner decision: also follow a `pageExtensions` variable and its `.push()` calls (no evaluation). Files that count only through a conditional push get `RouteFile.conditional: true` (kinokarte's admin pages). The webview should display these differently.
 - `packages/shared/src/model.ts` is a DRAFT v1 written by Claude from the Data contract section; the owner is reviewing it.
 - Real test subject: `C:/Users/timgl/projects/kinokarte` (src/app, route groups, route handlers). Run with `NEXTMAP_REAL_PROJECT=<path> npm test`.
@@ -158,11 +162,11 @@ npm workspaces, one lockfile at the root. Run from the repo root.
 - install: `npm install`
 - build all: `npm run build` (`tsc -b` for shared+core → vite build of the webview into `packages/extension/dist/webview` → extension type-check, lint, esbuild)
 - build shared+core only: `npm run build:libs` (watch: `npm run watch:libs`)
-- test: `npm test` (vitest, shared+core); watch: `npm run test:watch`
+- test: `npm test` (vitest, shared+core+webview); watch: `npm run test:watch`
 - real-project smoke test: `NEXTMAP_REAL_PROJECT=C:/path/to/app npm test`
 - extension tests (mocha in VS Code): `npm run test:extension`
 - lint: `npm run lint`
-- webview dev server (browser): `npm run dev -w @nextmap/webview` (no `model.json` fixture yet)
-- analyzer CLI: `npm run build:libs`, then `node packages/core/dist/cli.js analyze <path-to-next-app> > routes.json` (or `npm run analyze -- <path>`)
-- package `.vsix`: `npm run vsix` (needs a `publisher` in `packages/extension/package.json` first)
+- webview dev server (browser): `npm run dev:model` once (writes the git-ignored `packages/webview/src/dev/model.json` from basic-app), then `npm run dev -w @nextmap/webview`; needs `npm run build:libs` after changes in `shared`
+- analyzer CLI: `npm run build:libs`, then `node packages/core/dist/cli.js analyze <path-to-next-app> [--out model.json]` (or `npm run analyze -- <path>`)
+- package `.vsix`: `npm run vsix`; install: `code --install-extension packages/extension/next-js-treemap-visualizer-0.0.1.vsix`
 - run the extension: F5 ("Run Extension"); the default build task builds shared+core and the webview once, then watches the extension
