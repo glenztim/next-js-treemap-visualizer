@@ -5,8 +5,11 @@ import type { ComponentMetrics, FileId } from '@nextmap/shared';
 export interface ImportFact {
   /** The name used inside this file: `Nav` in `import { Navbar as Nav } from './navbar'`. */
   local: string;
-  /** The name the other module exports: `Navbar` above, 'default' for a default import. */
-  imported: string;
+  /**
+   * The name the other module exports: `Navbar` above, 'default' for a default import. Absent if a
+   * lazy loader picks the export in a way that cannot be read from the source.
+   */
+  imported?: string;
   specifier: string;
 }
 

@@ -33,6 +33,47 @@ describe('typescript parser: imports and exports', () => {
   });
 });
 
+describe('typescript parser: next/dynamic', () => {
+  /** The imports of a file that declares `Lazy` as `value`, without the next/dynamic import itself. */
+  const lazy = (value: string, local = 'dynamic') =>
+    parse(`import ${local} from 'next/dynamic';\nconst Lazy = ${value};`).imports.slice(1);
+
+  it.each([
+    ["dynamic(() => import('./map'))", 'default'],
+    ["dynamic(() => import('./map'), { ssr: false })", 'default'],
+    ["dynamic(async () => await import('./map'))", 'default'],
+    ["dynamic(() => { return import('./map'); })", 'default'],
+    ["dynamic(() => import('./map').then((m) => m.Map))", 'Map'],
+    ["dynamic(() => import('./map').then((m) => ({ default: m.Map })))", 'Map'],
+    ["dynamic(() => import('./map').then(({ Map }) => Map))", 'Map'],
+    ["dynamic(() => import('./map').then(({ Map: View }) => View))", 'Map'],
+  ])('reads %s as an import', (value, imported) => {
+    expect(lazy(value)).toEqual([{ local: 'Lazy', imported, specifier: './map' }]);
+  });
+
+  it('leaves the export open if it cannot tell which one `.then` picks', () => {
+    expect(lazy("dynamic(() => import('./map').then(pick))")).toEqual([{ local: 'Lazy', specifier: './map' }]);
+  });
+
+  it('knows next/dynamic under another local name', () => {
+    expect(lazy("nextDynamic(() => import('./map'))", 'nextDynamic')).toHaveLength(1);
+  });
+
+  it.each([
+    "other(() => import('./map'))",
+    'dynamic(() => import(path))',
+    'dynamic(load)',
+    "import('./map')",
+  ])('ignores %s', (value) => {
+    expect(lazy(value)).toEqual([]);
+  });
+
+  it('ignores a `dynamic` that is not from next/dynamic', () => {
+    const facts = parse("import dynamic from './dynamic';\nconst Lazy = dynamic(() => import('./map'));");
+    expect(facts.imports).toHaveLength(1);
+  });
+});
+
 describe('typescript parser: components', () => {
   it('finds the JSX tags a component uses, without DOM elements', () => {
     const [layout] = parse(

@@ -97,6 +97,35 @@ describe('analyzeProject: components', () => {
     expect(model.components[menu]).toMatchObject({ name: 'index', exportKind: 'default' });
   });
 
+  describe('next/dynamic', () => {
+    const explorer = (loader: string) =>
+      [
+        `import dynamic from "next/dynamic";`,
+        `const MapView = dynamic(${loader}, { ssr: false });`,
+        `export function Navbar() { return <MapView />; }`,
+      ].join('\n');
+    const mapView = 'src/components/layout/MapView.tsx';
+
+    it('links a lazily loaded component, and reads its file', async () => {
+      const model = await analyze({
+        [`/repo/${navbar}`]: explorer('() => import("./MapView")'),
+        [`/repo/${mapView}`]: 'export default function MapView() { return <div />; }',
+      });
+      expect(model.components[`${navbar}#Navbar`]?.renders).toEqual([{ target: `${mapView}#MapView`, line: 3 }]);
+      expect(model.components[`${mapView}#MapView`]).toMatchObject({ exportKind: 'default' });
+      expect(model.diagnostics).toEqual([]);
+    });
+
+    it('reports a loader whose export it cannot tell', async () => {
+      const model = await analyze({
+        [`/repo/${navbar}`]: explorer('() => import("./MapView").then(pick)'),
+        [`/repo/${mapView}`]: 'export default function MapView() { return <div />; }',
+      });
+      expect(model.components[`${navbar}#Navbar`]?.renders).toEqual([]);
+      expect(model.diagnostics.map((d) => d.code)).toEqual(['link/unresolved-component']);
+    });
+  });
+
   describe('wrappers (RenderEdge.enclosedBy)', () => {
     const wrapped = [
       `import { Providers } from "@/components/Providers";`,
