@@ -26,8 +26,13 @@ export interface InstanceNode {
   /** Project-relative path to open on click. */
   file?: FileId;
   line?: number;
-  /** Where this instance runs. Filled from step 2 on. */
+  /**
+   * Where this instance's code runs: 'client' if its own file says "use client" or the component that
+   * renders it is already client code. Absent for folders and for files that are not code.
+   */
   runsOn?: 'server' | 'client';
+  /** true where "use client" takes effect: a client instance rendered by server code. */
+  clientBoundary?: boolean;
   /** See RouteFile.conditional. */
   conditional?: boolean;
   /** true if children were cut off by a cycle or a cap. */
@@ -69,6 +74,9 @@ interface Unfold {
  *   one component share a `defId`.
  * - A usage with `enclosedBy` goes inside the instance of that enclosing component, marked
  *   `passedIn`. Its own subtree is still unfolded from the component that renders it.
+ * - Server or client is decided per instance, along the chain of RENDERING components, so a
+ *   passed-in usage takes its side from the component that writes the tag, not from the wrapper.
+ *   Every route file starts its own chain: what fills a layout's `{children}` is not rendered by it.
  * - A component that is already among its own ancestors, or is beyond a cap, is left out and its
  *   parent is marked `truncated`.
  */
@@ -135,6 +143,10 @@ function fileNode(state: Unfold, routeFile: RouteFile): InstanceNode {
     .map((id) => state.model.components[id])
     .find((candidate) => candidate?.exportKind === 'default');
 
+  // No `info` means an image or an unreadable file: it has no side.
+  const clientBoundary = info?.directive === 'use client';
+  const isClient = clientBoundary || routeFile.kind === 'instrumentation-client';
+
   return {
     key: path,
     kind: 'component',
@@ -143,18 +155,24 @@ function fileNode(state: Unfold, routeFile: RouteFile): InstanceNode {
     file: path,
     line: 1,
     ...(routeFile.conditional && { conditional: true }),
+    ...(info && { runsOn: isClient ? 'client' : 'server' }),
+    ...(clientBoundary && { clientBoundary }),
     ...(component
-      ? { defId: component.id, ...rendered(state, component, path, new Set()) }
+      ? { defId: component.id, ...rendered(state, component, path, new Set(), isClient) }
       : { children: [] }),
   };
 }
 
-/** The instances `component` renders. `ancestors` are the components above it. */
+/**
+ * The instances `component` renders. `ancestors` are the components above it, `inClient` says
+ * whether this instance of it is client code.
+ */
 function rendered(
   state: Unfold,
   component: ComponentInfo,
   parentKey: string,
   ancestors: ReadonlySet<ComponentId>,
+  inClient: boolean,
 ): Pick<InstanceNode, 'children' | 'truncated'> {
   const chain = new Set(ancestors).add(component.id);
   const children: InstanceNode[] = [];
@@ -174,6 +192,8 @@ function rendered(
     state.nodesLeft--;
     // The index keeps two usages of the same component apart.
     const key = `${parentKey}>${index}:${target.id}`;
+    const directive = state.model.files[target.file]?.directive === 'use client';
+    const isClient = inClient || directive;
     // The subtree is unfolded with the chain of the RENDERING component: the wrapper that holds a
     // passed-in usage is not its ancestor in the render graph.
     const node: InstanceNode = {
@@ -184,7 +204,9 @@ function rendered(
       defId: target.id,
       file: target.file,
       line: target.startLine,
-      ...rendered(state, target, key, chain),
+      runsOn: isClient ? 'client' : 'server',
+      ...(directive && !inClient && { clientBoundary: true }),
+      ...rendered(state, target, key, chain, isClient),
     };
     nodeOfEdge.set(index, node);
 

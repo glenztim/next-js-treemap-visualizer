@@ -1,10 +1,11 @@
-import { MODEL_VERSION, type Diagnostic, type FileId, type ProjectModel, type RouteNode } from '@nextmap/shared';
+import { MODEL_VERSION, type Diagnostic, type FileId, type ProjectModel, type RouteFile, type RouteNode } from '@nextmap/shared';
 import { createContext } from './context.js';
 import { addDiagnostic } from './diagnostics.js';
 import { discoverProject, type ProjectConfig } from './discovery/discover.js';
 import { collectFileFacts } from './extract/collectFacts.js';
 import type { FileSystem } from './fs/FileSystem.js';
 import { createNodeFileSystem } from './fs/nodeFileSystem.js';
+import { findBoundaries } from './link/boundary.js';
 import { linkComponents } from './link/linkComponents.js';
 import { createModuleResolver } from './link/moduleResolver.js';
 import { buildRouteTree } from './routes/buildRouteTree.js';
@@ -38,8 +39,8 @@ export async function analyzeRoutes(root: string, options: AnalyzeOptions = {}):
 }
 
 /** Every file the route tree mentions. */
-function routeFilePaths(node: RouteNode): FileId[] {
-  return [...node.files.map((f) => f.file), ...node.children.flatMap(routeFilePaths)];
+function routeFiles(node: RouteNode): RouteFile[] {
+  return [...node.files, ...node.children.flatMap(routeFiles)];
 }
 
 /**
@@ -64,8 +65,18 @@ export async function analyzeProject(root: string, options: AnalyzeOptions = {})
       : buildRouteTree(config, ctx);
   // extract, starting at the route files, then link.
   const resolver = createModuleResolver(config);
-  const facts = await collectFileFacts(ctx, root, routeFilePaths(routes), resolver);
-  const { files, components } = linkComponents(ctx, facts, resolver);
+  const entries = routeFiles(routes);
+  const entryFiles = entries.map((e) => e.file);
+  const { facts, exports } = await collectFileFacts(ctx, root, entryFiles, resolver);
+  const { files, components } = linkComponents(ctx, facts, exports, new Set(entryFiles));
+  const inBrowser = (entry: RouteFile) => entry.kind === 'instrumentation-client';
+  const boundaries = findBoundaries(facts, resolver, exports, {
+    server: entries.filter((e) => !inBrowser(e)).map((e) => e.file),
+    client: entries.filter(inBrowser).map((e) => e.file),
+  });
+  for (const [file, boundary] of boundaries) {
+    Object.assign(files[file]!, boundary);
+  }
 
   return {
     version: MODEL_VERSION,

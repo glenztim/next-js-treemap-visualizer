@@ -28,6 +28,7 @@ body {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   padding: 6px 8px;
@@ -74,8 +75,41 @@ body {
   border-color: var(--accent);
 }
 
+/*
+ * Server or client (see InstanceNode.runsOn). --side is the colour of that side; cells without one
+ * (folders, images) stay neutral.
+ */
+.cell-server {
+  --side: var(--vscode-charts-blue, #3794ff);
+}
+
+.cell-client {
+  --side: var(--vscode-charts-green, #89d185);
+}
+
+/* A parent's label strip gets a light tint on top of the depth tint. */
+.cell-server,
+.cell-client {
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--background), var(--foreground) calc(var(--depth, 0) * 3%)),
+    var(--side) 12%
+  );
+}
+
 .cell-leaf:not(.cell-route) {
-  background: color-mix(in srgb, var(--background), var(--vscode-charts-blue, #3794ff) 28%);
+  background: color-mix(in srgb, var(--background), var(--side, var(--foreground)) 30%);
+}
+
+/* Not by colour alone: client code is dashed, thicker where "use client" takes effect. */
+.cell-client {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--side) 55%, var(--background));
+}
+
+.cell-client-start {
+  border-width: 2px;
+  border-color: var(--side);
 }
 
 /*
@@ -84,7 +118,7 @@ body {
  */
 .cell-leaf.cell-self {
   pointer-events: none;
-  background: color-mix(in srgb, var(--background), var(--foreground) 14%);
+  background: color-mix(in srgb, var(--background), var(--side, var(--foreground)) 15%);
   border-color: color-mix(in srgb, var(--foreground) 14%, var(--background));
 }
 
@@ -105,6 +139,40 @@ body {
 .cell-conditional {
   border-style: dotted;
   border-color: var(--vscode-charts-orange, #d18616);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+
+.legend li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.swatch {
+  box-sizing: border-box;
+  width: 14px;
+  height: 12px;
+  border: 1px solid var(--border);
+}
+
+/* The class rules above set only what differs; the swatch border needs the same override order. */
+.swatch.cell-client {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--side) 55%, var(--background));
+}
+
+.swatch.cell-client-start {
+  border-width: 2px;
+  border-color: var(--side);
 }
 
 /* 14px line + 2px padding = the 16px label strip in layout.ts */

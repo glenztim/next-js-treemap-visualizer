@@ -16,6 +16,8 @@ const CellBox = memo(function CellBox({ cell }: { cell: Cell }) {
     isLeaf ? 'cell-leaf' : 'cell-parent',
     node.conditional ? 'cell-conditional' : '',
     node.passedIn ? 'cell-passed' : '',
+    node.runsOn ? `cell-${node.runsOn}` : '',
+    node.clientBoundary ? 'cell-client-start' : '',
     file ? 'cell-clickable' : '',
   ].join(' ');
   // --depth is a CSS variable that the stylesheet turns into a background tint.
@@ -26,6 +28,9 @@ const CellBox = memo(function CellBox({ cell }: { cell: Cell }) {
     node.name,
     file,
     `${node.value} lines`,
+    node.runsOn === 'server' ? 'runs on the server' : '',
+    node.runsOn === 'client' ? 'client code: sent to the browser' : '',
+    node.clientBoundary ? '"use client" starts here' : '',
     node.conditional ? 'only in some builds' : '',
     node.passedIn ? 'passed in: the component around it only places it, it does not render it' : '',
   ]

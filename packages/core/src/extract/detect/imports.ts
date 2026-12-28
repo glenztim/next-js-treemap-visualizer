@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import type { ExportFact, ImportFact } from '../Parser.js';
+import type { ExportFact, ImportFact, ReexportFact } from '../Parser.js';
 
 /** Value imports only: `import type` disappears at build time, so it can never be rendered. */
 export function findImports(source: ts.SourceFile): ImportFact[] {
@@ -16,7 +16,9 @@ export function findImports(source: ts.SourceFile): ImportFact[] {
     if (clause.name) {
       imports.push({ local: clause.name.text, imported: 'default', specifier });
     }
-    if (clause.namedBindings && ts.isNamedImports(clause.namedBindings)) {
+    if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) {
+      imports.push({ local: clause.namedBindings.name.text, imported: '*', specifier });
+    } else if (clause.namedBindings) {
       for (const element of clause.namedBindings.elements) {
         if (!element.isTypeOnly) {
           const imported = (element.propertyName ?? element.name).text;
@@ -36,22 +38,27 @@ export function findImports(source: ts.SourceFile): ImportFact[] {
 function findDynamicImports(source: ts.SourceFile, imports: ImportFact[]): ImportFact[] {
   const dynamic = imports.find((i) => i.specifier === 'next/dynamic' && i.imported === 'default')?.local;
   const found: ImportFact[] = [];
-  for (const statement of source.statements) {
-    if (!dynamic || !ts.isVariableStatement(statement)) {
-      continue;
+  const add = (local: string, value: ts.Expression) => {
+    if (ts.isCallExpression(value) && value.expression.getText(source) === dynamic) {
+      const loaded = loadedBy(value.arguments[0]);
+      if (loaded) {
+        found.push({ local, ...loaded });
+      }
     }
-    for (const { name, initializer } of statement.declarationList.declarations) {
-      if (
-        ts.isIdentifier(name) &&
-        initializer &&
-        ts.isCallExpression(initializer) &&
-        initializer.expression.getText(source) === dynamic
-      ) {
-        const loaded = loadedBy(initializer.arguments[0]);
-        if (loaded) {
-          found.push({ local: name.text, ...loaded });
+  };
+  for (const statement of source.statements) {
+    if (!dynamic) {
+      break;
+    }
+    if (ts.isVariableStatement(statement)) {
+      for (const { name, initializer } of statement.declarationList.declarations) {
+        if (ts.isIdentifier(name) && initializer) {
+          add(name.text, initializer);
         }
       }
+    } else if (ts.isExportAssignment(statement)) {
+      // A wrapper file: `export default dynamic(…)`.
+      add('default', statement.expression);
     }
   }
   return found;
@@ -114,9 +121,35 @@ function returnedBy(fn: ts.Expression): ts.Expression | undefined {
   return value;
 }
 
-/**
- * Exports of declarations in this file. Re-exports (`export … from`) are not followed yet.
- */
+/** `export … from`, without type-only ones. */
+export function findReexports(source: ts.SourceFile): ReexportFact[] {
+  const reexports: ReexportFact[] = [];
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly) {
+      continue;
+    }
+    const { moduleSpecifier, exportClause } = statement;
+    if (!moduleSpecifier || !ts.isStringLiteral(moduleSpecifier)) {
+      continue;
+    }
+    const specifier = moduleSpecifier.text;
+    if (!exportClause) {
+      reexports.push({ specifier });
+    } else if (ts.isNamespaceExport(exportClause)) {
+      reexports.push({ exported: exportClause.name.text, imported: '*', specifier });
+    } else {
+      for (const element of exportClause.elements) {
+        if (!element.isTypeOnly) {
+          const imported = (element.propertyName ?? element.name).text;
+          reexports.push({ exported: element.name.text, imported, specifier });
+        }
+      }
+    }
+  }
+  return reexports;
+}
+
+/** Exports of names that exist in this file. `export … from` is findReexports(). */
 export function findExports(source: ts.SourceFile): ExportFact[] {
   const exports: ExportFact[] = [];
   const add = (exported: string, local: string) => exports.push({ exported, local });

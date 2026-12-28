@@ -32,7 +32,8 @@ function withSelfLeaves(node: InstanceNode): InstanceNode {
   }
   const children = node.children.map(withSelfLeaves);
   if (node.value > 0) {
-    children.push({ key: `${node.key}/self`, kind: 'self', name: node.name, value: node.value, children: [] });
+    const { runsOn } = node;
+    children.push({ key: `${node.key}/self`, kind: 'self', name: node.name, value: node.value, runsOn, children: [] });
   }
   return { ...node, children };
 }

@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { countNonBlankLines } from '../countLines.js';
-import type { ComponentFact, ExportFact, JsxUse } from '../Parser.js';
+import type { AliasFact, ComponentFact, ExportFact, JsxUse } from '../Parser.js';
+import { isFunctionValue, partAssignment, unwrap } from './bindings.js';
 
 interface Candidate {
   name: string;
@@ -12,11 +13,13 @@ interface Candidate {
 /**
  * Top-level functions that are components: the default export and any function with a capitalized
  * name, if it contains JSX or sits in a .tsx/.jsx file. JSX is not required there, because a layout
- * may only `return children` and shadcn's Badge returns `useRender(…)`.
- * Classes and `memo`/`forwardRef` wrappers are not detected yet.
+ * may only `return children` and shadcn's Badge returns `useRender(…)`. `memo` and `forwardRef`
+ * are looked through; classes are not detected yet.
  */
-export function findComponents(source: ts.SourceFile, exports: ExportFact[]): ComponentFact[] {
-  const defaultName = exports.find((e) => e.exported === 'default')?.local;
+export function findComponents(source: ts.SourceFile, exports: ExportFact[], aliases: AliasFact[]): ComponentFact[] {
+  let defaultName = exports.find((e) => e.exported === 'default')?.local;
+  // `export default memo(page)` makes `page` the default, whatever its name looks like.
+  defaultName = aliases.find((a) => a.name === defaultName)?.target ?? defaultName;
   const isJsxFile = /\.[jt]sx$/.test(source.fileName);
   const lines = source.text.split('\n');
   const lineAt = (position: number) => source.getLineAndCharacterOfPosition(position).line + 1;
@@ -53,19 +56,24 @@ function candidates(source: ts.SourceFile): Candidate[] {
       found.push({ name: statement.name?.text ?? 'default', statement, fn: statement });
     } else if (ts.isVariableStatement(statement)) {
       for (const { name, initializer } of statement.declarationList.declarations) {
-        if (ts.isIdentifier(name) && initializer && isFunctionValue(initializer)) {
-          found.push({ name: name.text, statement, fn: initializer });
+        const value = initializer && unwrap(initializer);
+        if (ts.isIdentifier(name) && value && isFunctionValue(value)) {
+          found.push({ name: name.text, statement, fn: value });
         }
       }
-    } else if (ts.isExportAssignment(statement) && isFunctionValue(statement.expression)) {
-      found.push({ name: 'default', statement, fn: statement.expression });
+    } else if (ts.isExportAssignment(statement)) {
+      const value = unwrap(statement.expression);
+      if (isFunctionValue(value)) {
+        found.push({ name: 'default', statement, fn: value });
+      }
+    } else {
+      const part = partAssignment(statement);
+      if (part && isFunctionValue(part.value)) {
+        found.push({ name: `${part.owner}.${part.name}`, statement, fn: part.value });
+      }
     }
   }
   return found;
-}
-
-function isFunctionValue(node: ts.Expression): node is ts.ArrowFunction | ts.FunctionExpression {
-  return ts.isArrowFunction(node) || ts.isFunctionExpression(node);
 }
 
 /** One walk over a component: the JSX tags it uses, and its function and hook counts. */

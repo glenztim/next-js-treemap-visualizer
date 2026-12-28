@@ -33,6 +33,25 @@ describe('typescript parser: imports and exports', () => {
   });
 });
 
+describe('typescript parser: directives', () => {
+  it.each([
+    ['"use client";\nexport default function A() {}', 'use client'],
+    ["'use client'\nimport x from './x';", 'use client'],
+    ['// A comment first.\n"use server";', 'use server'],
+    ['"use strict";\n"use client";', 'use client'],
+  ])('reads the directive of %j', (text, expected) => {
+    expect(parse(text).directive).toBe(expected);
+  });
+
+  it.each([
+    'export default function A() {}',
+    'import x from "./x";\n"use client";',
+    'export function save() {\n  "use server";\n}',
+  ])('finds no file directive in %j', (text) => {
+    expect(parse(text).directive).toBeUndefined();
+  });
+});
+
 describe('typescript parser: next/dynamic', () => {
   /** The imports of a file that declares `Lazy` as `value`, without the next/dynamic import itself. */
   const lazy = (value: string, local = 'dynamic') =>

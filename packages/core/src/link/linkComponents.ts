@@ -1,9 +1,9 @@
 import type { ComponentId, ComponentInfo, FileId, FileInfo, RenderEdge } from '@nextmap/shared';
 import type { AnalyzeContext } from '../context.js';
 import { addDiagnostic } from '../diagnostics.js';
-import { importBehind, type ComponentFact, type FileFacts } from '../extract/Parser.js';
+import { aliasTarget, type ComponentFact, type FileFacts } from '../extract/Parser.js';
 import { basename } from '../fs/paths.js';
-import type { ModuleResolver } from './moduleResolver.js';
+import type { ExportIndex } from './exportIndex.js';
 
 export interface LinkResult {
   files: Record<FileId, FileInfo>;
@@ -12,12 +12,14 @@ export interface LinkResult {
 
 /**
  * Turns per-file facts into the model's files and components, connecting each JSX tag to the
- * component it stands for: tag → import → file → that file's export → component.
+ * component it stands for (see ExportIndex). A route file that only passes on a default export
+ * gets a component that renders it, so that the route is not empty.
  */
 export function linkComponents(
   ctx: AnalyzeContext,
   facts: ReadonlyMap<FileId, FileFacts>,
-  resolver: ModuleResolver,
+  exports: ExportIndex,
+  routeFiles: ReadonlySet<FileId>,
 ): LinkResult {
   const result: LinkResult = { files: {}, components: {} };
 
@@ -25,15 +27,22 @@ export function linkComponents(
     const ids: ComponentId[] = [];
     for (const component of fileFacts.components) {
       const info = toComponentInfo(file, fileFacts, component);
-      info.renders = linkTags(ctx, facts, resolver, file, component);
+      info.renders = linkTags(ctx, exports, file, component);
       result.components[info.id] = info;
       ids.push(info.id);
     }
-    // Boundaries are not analysed yet, so every file is reported as 'server' / 'none'.
+    const passedOn = routeFiles.has(file) ? exports.passedOnDefault(file) : undefined;
+    if (passedOn) {
+      const info = passingComponent(file, fileFacts, componentId(passedOn.file, passedOn.name));
+      result.components[info.id] = info;
+      ids.push(info.id);
+    }
+    // findBoundaries() overwrites the boundary; it needs all files at once.
     result.files[file] = {
       id: file,
       boundary: 'server',
       boundaryReason: 'none',
+      ...(fileFacts.directive && { directive: fileFacts.directive }),
       loc: fileFacts.loc,
       components: ids,
     };
@@ -47,7 +56,8 @@ function componentId(file: FileId, name: string): ComponentId {
 
 function toComponentInfo(file: FileId, facts: FileFacts, component: ComponentFact): ComponentInfo {
   const { name, startLine, endLine, metrics } = component;
-  const exported = facts.exports.filter((e) => e.local === name);
+  // `export default memo(Row)` exports Row under the name 'default'.
+  const exported = facts.exports.filter((e) => aliasTarget(facts, e.local) === name);
   const isDefault = exported.some((e) => e.exported === 'default');
   return {
     id: componentId(file, name),
@@ -63,51 +73,49 @@ function toComponentInfo(file: FileId, facts: FileFacts, component: ComponentFac
   };
 }
 
-/**
- * One edge per JSX tag, in source order. Tags that are not imported (declared in the same file,
- * or held in a variable) and npm packages are not linked yet.
- */
-function linkTags(
-  ctx: AnalyzeContext,
-  facts: ReadonlyMap<FileId, FileFacts>,
-  resolver: ModuleResolver,
-  file: FileId,
-  component: ComponentFact,
-): RenderEdge[] {
+/** Stands for a route file's `export { default } from …`. It has no code of its own. */
+function passingComponent(file: FileId, facts: FileFacts, target: ComponentId): ComponentInfo {
+  return {
+    id: componentId(file, 'default'),
+    name: basename(file).replace(/\..*$/, ''),
+    file,
+    kind: 'component',
+    exportKind: 'default',
+    startLine: 1,
+    endLine: 1,
+    metrics: { loc: facts.loc, functions: 0, hooks: 0, props: 0 },
+    renders: [{ target, line: 1 }],
+  };
+}
+
+/** One edge per JSX tag that stands for a component of the project, in source order. */
+function linkTags(ctx: AnalyzeContext, exports: ExportIndex, file: FileId, component: ComponentFact): RenderEdge[] {
   const edges: RenderEdge[] = [];
   const reported = new Set<string>();
   /** For each linked tag (by its index in `component.jsx`), the index of its edge in `edges`. */
   const edgeOfTag = new Map<number, number>();
 
   for (const [index, { tag, line, parent }] of component.jsx.entries()) {
-    const binding = importBehind(facts.get(file)!, tag);
-    if (!binding) {
-      continue;
-    }
-    const { specifier, imported } = binding;
-    const targetFile = resolver.resolve(specifier, file);
-    const targetFacts = targetFile === undefined ? undefined : facts.get(targetFile);
-    const local = targetFacts?.exports.find((e) => e.exported === imported)?.local;
-
-    if (targetFile !== undefined && targetFacts?.components.some((c) => c.name === local)) {
+    const target = exports.resolveTag(file, tag);
+    if (target.kind === 'component') {
       const enclosedBy = enclosingEdge(component.jsx, edgeOfTag, parent);
       edgeOfTag.set(index, edges.length);
-      edges.push({ target: componentId(targetFile, local!), line, ...(enclosedBy !== undefined && { enclosedBy }) });
+      const id = componentId(target.file, target.name);
+      edges.push({ target: id, line, ...(enclosedBy !== undefined && { enclosedBy }) });
       continue;
     }
-
     // Say what is missing from the map, once per tag.
-    const isMissing = targetFile === undefined;
-    if ((isMissing && !resolver.isLocal(specifier)) || reported.has(tag)) {
+    if (target.kind === 'none' || reported.has(tag)) {
       continue;
     }
     reported.add(tag);
     addDiagnostic(ctx, {
       severity: 'warning',
-      code: isMissing ? 'link/unresolved-import' : 'link/unresolved-component',
-      message: isMissing
-        ? `<${tag}>: the import "${specifier}" could not be resolved.`
-        : `<${tag}>: no component found behind the import "${specifier}".`,
+      code: `link/${target.kind}`,
+      message:
+        target.kind === 'unresolved-import'
+          ? `<${tag}>: the import "${target.specifier}" could not be resolved.`
+          : `<${tag}>: no component found behind the import "${target.specifier}".`,
       file,
       line,
     });

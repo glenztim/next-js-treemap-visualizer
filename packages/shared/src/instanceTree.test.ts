@@ -197,6 +197,74 @@ describe('buildInstanceTree: layouts contain what is below them', () => {
   });
 });
 
+describe('buildInstanceTree: server and client', () => {
+  const page = 'src/app/page.tsx#Page';
+  const layout = 'src/app/layout.tsx#Layout';
+  const shell = 'src/shell.tsx#Shell';
+  const panel = 'src/panel.tsx#Panel';
+  const logo = 'src/logo.tsx#Logo';
+
+  /** withComponents() with "use client" on the files of the given components. */
+  function client(renders: Record<string, string[]>, ...clients: string[]) {
+    const input = withComponents(renders);
+    for (const id of clients) {
+      input.files[id.split('#')[0]!]!.directive = 'use client';
+    }
+    return input;
+  }
+
+  /** "name: side" for every component instance, with a * where "use client" takes effect. */
+  function sides(root: InstanceNode): string[] {
+    return flatten(root)
+      .filter((n) => n.defId)
+      .map((n) => `${n.name}: ${n.runsOn}${n.clientBoundary ? ' *' : ''}`);
+  }
+
+  it('is server until "use client", and client for everything rendered from there', () => {
+    const input = client({ [page]: [shell], [shell]: [panel], [panel]: [logo], [logo]: [] }, shell, logo);
+    expect(sides(buildInstanceTree(input))).toEqual([
+      'page.tsx: server',
+      'Shell: client *',
+      'Panel: client',
+      // Its file says "use client" too, but the code is already client code here.
+      'Logo: client',
+    ]);
+  });
+
+  it('follows who writes the tag, not the box: passed-in content stays on the server', () => {
+    const input = client({ [page]: [shell, logo], [shell]: [], [logo]: [] }, shell);
+    input.components[page]!.renders[1]!.enclosedBy = 0;
+    expect(sides(buildInstanceTree(input))).toEqual(['page.tsx: server', 'Shell: client *', 'Logo: server']);
+  });
+
+  it('can put one component on the server in one place and on the client in another', () => {
+    const input = client({ [page]: [logo, shell], [shell]: [logo], [logo]: [] }, shell);
+    expect(sides(buildInstanceTree(input))).toEqual([
+      'page.tsx: server',
+      'Logo: server',
+      'Shell: client *',
+      'Logo: client',
+    ]);
+  });
+
+  it('starts over for what a layout wraps', () => {
+    const input = client({ [layout]: [], [page]: [] }, layout);
+    input.routes.files.push({ kind: 'layout', file: 'src/app/layout.tsx' });
+    expect(sides(buildInstanceTree(input)).slice(0, 2)).toEqual(['layout.tsx: client *', 'page.tsx: server']);
+  });
+
+  it('knows that instrumentation-client runs in the browser, and leaves images and folders unmarked', () => {
+    const input = model();
+    input.routes.files.push({ kind: 'instrumentation-client', file: 'instrumentation-client.ts' });
+    input.files['instrumentation-client.ts'] = fileInfo('instrumentation-client.ts', 3);
+    const nodes = flatten(buildInstanceTree(input));
+    const sideOf = (name: string) => nodes.find((n) => n.name === name)?.runsOn;
+    expect(sideOf('instrumentation-client.ts')).toBe('client');
+    expect(sideOf('favicon.ico')).toBeUndefined();
+    expect(sideOf('src/app')).toBeUndefined();
+  });
+});
+
 /** model() plus components: `renders` maps a component ID to the IDs it renders. */
 function withComponents(renders: Record<string, string[]>): ProjectModel {
   const result = model();

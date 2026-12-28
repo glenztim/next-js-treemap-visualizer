@@ -6,8 +6,9 @@ export interface ImportFact {
   /** The name used inside this file: `Nav` in `import { Navbar as Nav } from './navbar'`. */
   local: string;
   /**
-   * The name the other module exports: `Navbar` above, 'default' for a default import. Absent if a
-   * lazy loader picks the export in a way that cannot be read from the source.
+   * The name the other module exports: `Navbar` above, 'default' for a default import, '*' for
+   * `import * as`. Absent if a lazy loader picks the export in a way that cannot be read from the
+   * source.
    */
   imported?: string;
   specifier: string;
@@ -17,6 +18,29 @@ export interface ExportFact {
   /** The name other files import ('default' for the default export). */
   exported: string;
   /** The name of the declaration in this file ('default' if it has none). */
+  local: string;
+}
+
+/** `export … from`: the name is passed on without being usable in this file. */
+export interface ReexportFact {
+  /** The name other files import; absent for `export * from`. */
+  exported?: string;
+  /** The name the other module exports, '*' for `export * as`; absent for `export * from`. */
+  imported?: string;
+  specifier: string;
+}
+
+/** `const Row = memo(RowImpl)`: a name that stands for another name in the same file. */
+export interface AliasFact {
+  name: string;
+  target: string;
+}
+
+/** A part attached to a name: `Card.Header = CardHeader`, or a property of `{ Header: CardHeader }`. */
+export interface MemberFact {
+  owner: string;
+  name: string;
+  /** The name in this file that holds the part ("Card.Header" if it is written in place). */
   local: string;
 }
 
@@ -44,8 +68,13 @@ export interface ComponentFact {
 export interface FileFacts {
   /** Non-blank lines in the file. */
   loc: number;
+  /** "use client" or "use server" at the top of the file. */
+  directive?: 'use client' | 'use server';
   imports: ImportFact[];
   exports: ExportFact[];
+  reexports: ReexportFact[];
+  aliases: AliasFact[];
+  members: MemberFact[];
   components: ComponentFact[];
 }
 
@@ -54,7 +83,13 @@ export interface Parser {
   parse(file: FileId, text: string): FileFacts;
 }
 
-/** The import that brought `tag` into the file, or undefined (declared here, or a variable). */
-export function importBehind(facts: FileFacts, tag: string): ImportFact | undefined {
-  return facts.imports.find((candidate) => candidate.local === tag);
+/** The name a chain of aliases ends at: "RowImpl" for `Row` in `const Row = memo(RowImpl)`. */
+export function aliasTarget(facts: FileFacts, name: string): string {
+  const seen = new Set<string>();
+  let current = name;
+  while (!seen.has(current)) {
+    seen.add(current);
+    current = facts.aliases.find((alias) => alias.name === current)?.target ?? current;
+  }
+  return current;
 }

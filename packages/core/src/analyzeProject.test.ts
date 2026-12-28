@@ -97,6 +97,35 @@ describe('analyzeProject: components', () => {
     expect(model.components[menu]).toMatchObject({ name: 'index', exportKind: 'default' });
   });
 
+  it('marks which files are server code, client code or both', async () => {
+    const component = (name: string, ...lines: string[]) =>
+      [...lines, `export function ${name}() { return <div />; }`].join('\n');
+    const model = await analyze({
+      [`/repo/${navbar}`]: [
+        `"use client";`,
+        `import { Menu } from "./Menu";`,
+        `import { Logo } from "./Logo";`,
+        `export function Navbar() { return <><Menu /><Logo /></>; }`,
+      ].join('\n'),
+      '/repo/src/components/layout/Menu.tsx': component('Menu'),
+      '/repo/src/components/layout/Logo.tsx': component('Logo'),
+      '/repo/src/app/page.tsx': [
+        `import { Logo } from "@/components/layout/Logo";`,
+        `export default function Page() { return <Logo />; }`,
+      ].join('\n'),
+    });
+    const boundaries = Object.fromEntries(
+      Object.values(model.files).map((f) => [f.id.split('/').pop(), [f.boundary, f.boundaryReason, f.directive]]),
+    );
+    expect(boundaries).toEqual({
+      'layout.tsx': ['server', 'none', undefined],
+      'page.tsx': ['server', 'none', undefined],
+      'Navbar.tsx': ['client', 'directive', 'use client'],
+      'Menu.tsx': ['client', 'inherited', undefined],
+      'Logo.tsx': ['shared', 'inherited', undefined],
+    });
+  });
+
   describe('next/dynamic', () => {
     const explorer = (loader: string) =>
       [
@@ -198,10 +227,9 @@ describe('analyzeProject: components', () => {
     ]);
   });
 
-  it('reports a barrel file it cannot follow yet', async () => {
+  it('reports an import with no component behind it', async () => {
     const model = await analyze({
-      [`/repo/${navbar}`]: "export { Navbar } from './NavbarImpl';",
-      '/repo/src/components/layout/NavbarImpl.tsx': 'export function Navbar() { return <nav />; }',
+      [`/repo/${navbar}`]: 'export const Navbar = 1;',
     });
     expect(model.diagnostics.map((d) => d.code)).toEqual(['link/unresolved-component']);
   });

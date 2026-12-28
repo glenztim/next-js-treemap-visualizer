@@ -60,6 +60,11 @@ describe('layoutCells', () => {
     expect(cells.map((c) => c.node.key)).toEqual(['root', 'huge']);
   });
 
+  it("colours a parent's own code like the parent", () => {
+    const parent: InstanceNode = { ...node('root', 100, [node('child', 100)]), runsOn: 'client' };
+    expect(byKey(layoutCells(parent, 800, 600))['root/self']?.node.runsOn).toBe('client');
+  });
+
   it('does not change the input tree', () => {
     const tree = node('root', 5, [node('a', 1)]);
     layoutCells(tree, 400, 300);

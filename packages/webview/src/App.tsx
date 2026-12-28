@@ -1,6 +1,7 @@
 import { buildInstanceTree, type ProjectModel } from '@nextmap/shared';
 import { useMemo } from 'react';
 import { layoutCells } from './layout';
+import { Legend } from './Legend';
 import { Treemap } from './Treemap';
 import { useElementSize } from './useElementSize';
 import { useHost } from './useHost';
@@ -31,6 +32,7 @@ function App() {
       <header className="toolbar">
         <strong>{model?.name ?? 'Next.js map'}</strong>
         {analyzing && <span>Analysing…</span>}
+        <Legend />
         {model && model.diagnostics.length > 0 && (
           <span title={model.diagnostics.map((d) => `${d.severity}: ${d.message} ${d.file ?? ''}`).join('\n')}>
             {model.diagnostics.length} warning(s)
