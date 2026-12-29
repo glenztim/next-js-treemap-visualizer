@@ -4,6 +4,7 @@ const ENTRIES = [
   ['cell-leaf cell-client', 'client'],
   ['cell-leaf cell-client cell-client-start', '"use client" starts here'],
   ['cell-passed', 'passed in'],
+  ['cell-marked', 'marked'],
 ] as const;
 
 export function Legend() {

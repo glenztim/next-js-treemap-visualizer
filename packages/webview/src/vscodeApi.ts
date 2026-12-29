@@ -7,7 +7,8 @@ import { answerAsHost } from './devHost';
 export interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
   getState<T>(): T | undefined;
-  setState<T>(state: T): void;
+  /** Returns what it was given, as VS Code does. Mind that in an effect: React takes a returned value for a cleanup. */
+  setState<T>(state: T): T;
 }
 
 declare global {
@@ -22,7 +23,10 @@ function createBrowserShim(): VsCodeApi {
       answerAsHost(message);
     },
     getState: <T,>() => state as T | undefined,
-    setState: (next) => { state = next; },
+    setState: (next) => {
+      state = next;
+      return next;
+    },
   };
 }
 

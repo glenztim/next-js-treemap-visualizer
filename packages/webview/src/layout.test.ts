@@ -1,6 +1,6 @@
 import type { InstanceNode } from '@nextmap/shared';
 import { describe, expect, it } from 'vitest';
-import { layoutCells, type Cell } from './layout';
+import { createLayout, layoutCells, type Cell } from './layout';
 
 function node(key: string, value: number, children: InstanceNode[] = []): InstanceNode {
   return { key, kind: children.length > 0 ? 'route' : 'component', name: key, value, children };
@@ -69,5 +69,26 @@ describe('layoutCells', () => {
     const tree = node('root', 5, [node('a', 1)]);
     layoutCells(tree, 400, 300);
     expect(tree).toEqual(node('root', 5, [node('a', 1)]));
+  });
+
+  it('shows more when zoomed in, without moving boxes past each other', () => {
+    const files = [50000, 900, 700, 400, 5].map((value, i) => node(`f${i}`, value));
+    const layout = createLayout(node('root', 0, files), 300, 200);
+    const near = byKey(layout(1));
+    const close = byKey(layout(16));
+    expect(near.f4).toBeUndefined();
+    expect(close.f4).toBeDefined();
+    for (const a of ['f0', 'f1', 'f2', 'f3']) {
+      for (const b of ['f0', 'f1', 'f2', 'f3']) {
+        // What is left of or above another box stays there.
+        if (near[a]!.x + near[a]!.width <= near[b]!.x) expect(close[a]!.x + close[a]!.width).toBeLessThanOrEqual(close[b]!.x);
+        if (near[a]!.y + near[a]!.height <= near[b]!.y) expect(close[a]!.y + close[a]!.height).toBeLessThanOrEqual(close[b]!.y);
+      }
+    }
+  });
+
+  it('keeps the label strip the same height at every zoom', () => {
+    const layout = createLayout(node('root', 0, [node('child', 10)]), 400, 300);
+    expect(byKey(layout(4)).child!.y).toBe(byKey(layout(1)).child!.y);
   });
 });
