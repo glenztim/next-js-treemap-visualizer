@@ -3,7 +3,7 @@ import type { AnalyzeContext } from '../context.js';
 import { addDiagnostic } from '../diagnostics.js';
 import { aliasTarget, type ComponentFact, type FileFacts } from '../extract/Parser.js';
 import { basename } from '../fs/paths.js';
-import type { ExportIndex } from './exportIndex.js';
+import type { ExportIndex, TagTarget } from './exportIndex.js';
 
 export interface LinkResult {
   files: Record<FileId, FileInfo>;
@@ -27,7 +27,7 @@ export function linkComponents(
     const ids: ComponentId[] = [];
     for (const component of fileFacts.components) {
       const info = toComponentInfo(file, fileFacts, component);
-      info.renders = linkTags(ctx, exports, file, component);
+      info.renders = linkTags(ctx, exports, result.components, file, component);
       result.components[info.id] = info;
       ids.push(info.id);
     }
@@ -88,19 +88,59 @@ function passingComponent(file: FileId, facts: FileFacts, target: ComponentId): 
   };
 }
 
-/** One edge per JSX tag that stands for a component of the project, in source order. */
-function linkTags(ctx: AnalyzeContext, exports: ExportIndex, file: FileId, component: ComponentFact): RenderEdge[] {
+/**
+ * The component that stands for something from a package. It has no file, lines or renders of its
+ * own: `file` is the package's specifier. It is added to `components` the first time it is used.
+ */
+function packageLeaf(
+  components: Record<ComponentId, ComponentInfo>,
+  { specifier, name }: Extract<TagTarget, { kind: 'package' }>,
+  tag: string,
+): ComponentId {
+  const id = componentId(specifier, name);
+  const isDefault = name === 'default' || name.startsWith('default.');
+  components[id] ??= {
+    id,
+    // A default export has no name in the package; show what it was imported as.
+    name: isDefault ? tag : name,
+    file: specifier,
+    kind: specifier === 'next' || specifier.startsWith('next/') ? 'framework' : 'external',
+    exportKind: isDefault ? 'default' : 'named',
+    startLine: 0,
+    endLine: 0,
+    metrics: { loc: 0, functions: 0, hooks: 0, props: 0 },
+    renders: [],
+  };
+  return id;
+}
+
+/** One edge per JSX tag that stands for a component, of the project or of a package, in source order. */
+function linkTags(
+  ctx: AnalyzeContext,
+  exports: ExportIndex,
+  components: Record<ComponentId, ComponentInfo>,
+  file: FileId,
+  component: ComponentFact,
+): RenderEdge[] {
   const edges: RenderEdge[] = [];
   const reported = new Set<string>();
-  /** For each linked tag (by its index in `component.jsx`), the index of its edge in `edges`. */
+  /**
+   * For each tag linked to a project component (by its index in `component.jsx`), the index of its
+   * edge in `edges`. Only those can enclose others: a package box is a leaf.
+   */
   const edgeOfTag = new Map<number, number>();
 
   for (const [index, { tag, line, parent }] of component.jsx.entries()) {
     const target = exports.resolveTag(file, tag);
-    if (target.kind === 'component') {
+    if (target.kind === 'component' || target.kind === 'package') {
       const enclosedBy = enclosingEdge(component.jsx, edgeOfTag, parent);
-      edgeOfTag.set(index, edges.length);
-      const id = componentId(target.file, target.name);
+      let id: ComponentId;
+      if (target.kind === 'component') {
+        edgeOfTag.set(index, edges.length);
+        id = componentId(target.file, target.name);
+      } else {
+        id = packageLeaf(components, target, tag);
+      }
       edges.push({ target: id, line, ...(enclosedBy !== undefined && { enclosedBy }) });
       continue;
     }

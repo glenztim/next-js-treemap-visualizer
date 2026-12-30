@@ -163,6 +163,20 @@ body {
   background: color-mix(in srgb, var(--background), var(--side, var(--foreground)) 30%);
 }
 
+/*
+ * From a package (next/*, npm): hatched. Two classes, so that the `background` above does not
+ * reset the pattern.
+ */
+.cell.cell-framework,
+.cell.cell-external,
+.swatch.cell-external {
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--foreground) 16%, transparent) 4px 6px
+  );
+}
+
 /* Not by colour alone: client code is dashed, thicker where "use client" takes effect. */
 .cell-client {
   border-style: dashed;

@@ -23,9 +23,14 @@ export interface InstanceNode {
   children: InstanceNode[];
   /** The component behind this instance. All instances of one component share it. */
   defId?: ComponentId;
-  /** Project-relative path to open on click. */
+  /**
+   * Project-relative path to open on click. For a package leaf there is no such file, so it is where
+   * the tag is written.
+   */
   file?: FileId;
   line?: number;
+  /** For a 'framework' or 'external' leaf: the package it comes from, e.g. "next/link". */
+  from?: string;
   /**
    * Where this instance's code runs: 'client' if its own file says "use client" or the component that
    * renders it is already client code. Absent for folders and for files that are not code.
@@ -48,6 +53,12 @@ export interface BuildOptions {
   sizeBy?: 'loc' | 'functions' | 'hooks' | 'props';
   maxDepth?: number;
 }
+
+/**
+ * The size of a package leaf. It has no lines in the project, so this is only what makes it big
+ * enough to see and click.
+ */
+export const LIBRARY_SIZE = 5;
 
 const MAX_DEPTH = 20;
 const MAX_NODES = 5000;
@@ -72,6 +83,7 @@ interface Unfold {
  *   without a component (route.ts, an image) is sized by the whole file.
  * - Every JSX usage becomes its own instance, sized by the component's own lines. All instances of
  *   one component share a `defId`.
+ * - A component from a package is a leaf of a fixed small size (LIBRARY_SIZE).
  * - A usage with `enclosedBy` goes inside the instance of that enclosing component, marked
  *   `passedIn`. Its own subtree is still unfolded from the component that renders it.
  * - Server or client is decided per instance, along the chain of RENDERING components, so a
@@ -192,6 +204,7 @@ function rendered(
     state.nodesLeft--;
     // The index keeps two usages of the same component apart.
     const key = `${parentKey}>${index}:${target.id}`;
+    const isLibrary = target.kind !== 'component';
     const directive = state.model.files[target.file]?.directive === 'use client';
     const isClient = inClient || directive;
     // The subtree is unfolded with the chain of the RENDERING component: the wrapper that holds a
@@ -200,11 +213,13 @@ function rendered(
       key,
       kind: target.kind,
       name: target.name,
-      value: target.metrics.loc,
+      value: isLibrary ? LIBRARY_SIZE : target.metrics.loc,
       defId: target.id,
-      file: target.file,
-      line: target.startLine,
-      runsOn: isClient ? 'client' : 'server',
+      file: isLibrary ? component.file : target.file,
+      line: isLibrary ? edge.line : target.startLine,
+      ...(isLibrary && { from: target.file }),
+      // Packages are not read, so a leaf rendered by server code may still be client code inside.
+      ...(isClient ? { runsOn: 'client' } : !isLibrary && { runsOn: 'server' }),
       ...(directive && !inClient && { clientBoundary: true }),
       ...rendered(state, target, key, chain, isClient),
     };

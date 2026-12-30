@@ -158,21 +158,82 @@ describe('following names to their component', () => {
     expect(model.diagnostics).toEqual([]);
   });
 
+  describe('components from packages', () => {
+    const leaf = async (imports: string, jsx: string) => {
+      const { targets, codes, model } = await renderedByPage({ [page]: pageWith(imports, jsx) });
+      expect(codes).toEqual([]);
+      return { targets, components: model.components };
+    };
+
+    it('draws a next/* component as a framework leaf, under the name it is imported as', async () => {
+      const { targets, components } = await leaf("import Link from 'next/link';", '<Link href="/">Home</Link>');
+      expect(targets).toEqual(['next/link#default']);
+      expect(components['next/link#default']).toMatchObject({
+        name: 'Link',
+        file: 'next/link',
+        kind: 'framework',
+        exportKind: 'default',
+        metrics: { loc: 0 },
+        renders: [],
+      });
+    });
+
+    it('draws any other package as an external leaf, one component for all its uses', async () => {
+      const { targets, components } = await leaf("import { Clock as Time } from 'lucide-react';", '<Time /><Time />');
+      expect(targets).toEqual(['lucide-react#Clock', 'lucide-react#Clock']);
+      expect(components['lucide-react#Clock']).toMatchObject({ name: 'Clock', kind: 'external', exportKind: 'named' });
+    });
+
+    it.each([
+      ['a part', "import { Dialog } from 'ui-kit';", '<Dialog.Root />', 'ui-kit#Dialog.Root'],
+      ['a module', "import * as Scroll from 'scroll';", '<Scroll.Thumb />', 'scroll#Thumb'],
+    ])('names %s of a package', async (_name, imports, jsx, id) => {
+      expect((await leaf(imports, jsx)).targets).toEqual([id]);
+    });
+
+    it.each([
+      ['a re-export', "import { Icon } from '../ui';", '<Icon />', 'some-package#Icon'],
+      ['`export *`', "import { Star } from '../ui';", '<Star />', 'icon-package#Star'],
+      ['a part of a re-export', "import { Menu } from '../ui';", '<Menu.Item />', 'some-package#Menu.Item'],
+    ])('finds the package behind %s', async (_name, imports, jsx, id) => {
+      const { targets } = await renderedByPage({
+        [page]: pageWith(imports, jsx),
+        'ui/index.ts': "export { Icon, Menu } from 'some-package';\nexport * from 'icon-package';",
+      });
+      expect(targets).toEqual([id]);
+    });
+
+    it("leaves out React's own tags", async () => {
+      const imports = "import * as React from 'react';\nimport { Suspense, Fragment } from 'react';";
+      const { targets } = await leaf(imports, '<Suspense><Fragment /><React.Fragment /></Suspense>');
+      expect(targets).toEqual([]);
+    });
+
+    it('never puts anything inside a package box, but puts them inside project wrappers', async () => {
+      const { model } = await renderedByPage({
+        [page]: pageWith(
+          "import { Card } from '../card';\nimport { Dialog, Icon } from 'kit';",
+          '<Card><Dialog><Icon /></Dialog></Card>',
+        ),
+        'card.tsx': 'export function Card({ children }) { return <div>{children}</div>; }',
+      });
+      const renders = model.components[`${page}#Page`]?.renders;
+      expect(renders?.map((edge) => [edge.target, edge.enclosedBy])).toEqual([
+        ['card.tsx#Card', undefined],
+        ['kit#Dialog', 0],
+        ['kit#Icon', 0],
+      ]);
+    });
+  });
+
   describe('what it does not draw', () => {
     it.each([
-      ['a re-export from a package', "import { Icon } from '../ui';", '<Icon />'],
-      ['anything behind `export *` from a package', "import { Star } from '../ui';", '<Star />'],
       ['a context provider', "import { Theme } from '../ui';", '<Theme.Provider value={1} />'],
-      ['a part of a package component', "import { Menu } from '../ui';", '<Menu.Item />'],
       ['a tag held in a variable', '', '<Chosen />'],
     ])('says nothing about %s', async (_name, imports, jsx) => {
       const { targets, codes } = await renderedByPage({
         [page]: pageWith(imports, jsx),
-        'ui/index.ts': [
-          "export { Icon, Menu } from 'some-package';",
-          "export * from 'icon-package';",
-          "export const Theme = createContext(1);",
-        ].join('\n'),
+        'ui/index.ts': 'export const Theme = createContext(1);',
       });
       expect(targets).toEqual([]);
       expect(codes).toEqual([]);

@@ -27,6 +27,16 @@ export interface ViewState {
   selected?: string;
   /** What is marked, see markId(). */
   marked: string[];
+  /** Set to leave the boxes of package components off the map. */
+  hideLibraries?: boolean;
+}
+
+/** The tree without the leaves from packages (next/*, npm). Does not change the input. */
+export function withoutLibraries(node: InstanceNode): InstanceNode {
+  const children = node.children
+    .filter((child) => child.kind !== 'framework' && child.kind !== 'external')
+    .map(withoutLibraries);
+  return { ...node, children };
 }
 
 export interface TreeIndex {
@@ -236,7 +246,7 @@ export function toggleMark(view: ViewState, id: string): ViewState {
 
 /** The saved state, as far as it can be trusted: it may come from an older version. */
 export function readState(saved: unknown): ViewState {
-  const { camera, selected, marked } = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<ViewState>;
+  const { camera, selected, marked, hideLibraries } = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<ViewState>;
   const usable =
     camera &&
     [camera.x, camera.y, camera.width, camera.height, camera.scale].every(Number.isFinite) &&
@@ -247,5 +257,6 @@ export function readState(saved: unknown): ViewState {
     marked: Array.isArray(marked) ? marked.filter((id) => typeof id === 'string') : [],
     ...(typeof selected === 'string' && { selected }),
     ...(usable && { camera }),
+    ...(hideLibraries === true && { hideLibraries }),
   };
 }

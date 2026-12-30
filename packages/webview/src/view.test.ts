@@ -12,6 +12,7 @@ import {
   readState,
   revealBox,
   toggleMark,
+  withoutLibraries,
   zoomCamera,
   type Camera,
 } from './view';
@@ -149,6 +150,16 @@ describe('labelShift', () => {
   });
 });
 
+describe('withoutLibraries', () => {
+  it('takes out the boxes from packages, wherever they are', () => {
+    const library: InstanceNode = { ...node('link'), kind: 'framework' };
+    const icon: InstanceNode = { ...node('icon'), kind: 'external' };
+    const pruned = withoutLibraries(node('root', [node('card', [icon, node('title')]), library]));
+    expect(indexTree(pruned).nodes.size).toBe(3);
+    expect([...indexTree(pruned).nodes.keys()]).toEqual(['root', 'card', 'title']);
+  });
+});
+
 describe('highlight', () => {
   it('picks every use of the hovered component, and dims the rest', () => {
     const { hits, dimmed } = highlight(index, 'a');
@@ -188,7 +199,7 @@ describe('marks', () => {
 
 describe('readState', () => {
   it('takes back what was saved', () => {
-    const saved = { camera: { ...size, scale: 3, x: -5, y: -6 }, selected: 'a', marked: ['Card'] };
+    const saved = { camera: { ...size, scale: 3, x: -5, y: -6 }, selected: 'a', marked: ['Card'], hideLibraries: true };
     expect(readState(saved)).toEqual(saved);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildInstanceTree, type InstanceNode } from './instanceTree.js';
+import { buildInstanceTree, LIBRARY_SIZE, type InstanceNode } from './instanceTree.js';
 import { MODEL_VERSION, type ComponentInfo, type FileInfo, type ProjectModel, type RouteNode } from './model.js';
 
 function route(id: string, segment: string, files: RouteNode['files'], children: RouteNode[] = []): RouteNode {
@@ -413,3 +413,40 @@ describe('buildInstanceTree: rendered components', () => {
     expect(nodes.some((n) => n.truncated)).toBe(true);
   });
 });
+
+describe('buildInstanceTree: components from packages', () => {
+  const page = 'src/app/page.tsx';
+  const menu = 'src/menu.tsx';
+
+  /** The page renders next/link and, through a client component, an icon. */
+  function withPackages(): ProjectModel {
+    const base = withComponents({
+      [`${page}#Page`]: ['link#Link', `${menu}#Menu`],
+      [`${menu}#Menu`]: ['icons#Icon'],
+      'link#Link': [],
+      'icons#Icon': [],
+    });
+    base.components['link#Link'] = { ...base.components['link#Link']!, file: 'next/link', kind: 'framework' };
+    base.components['icons#Icon'] = { ...base.components['icons#Icon']!, kind: 'external' };
+    delete base.files.link;
+    delete base.files.icons;
+    base.files[menu] = { ...base.files[menu]!, directive: 'use client' };
+    return base;
+  }
+
+  const find = (name: string) => flatten(buildInstanceTree(withPackages())).find((node) => node.name === name)!;
+
+  it('gives a package leaf a small size of its own, and says where it is from', () => {
+    expect(find('Link')).toMatchObject({ kind: 'framework', from: 'next/link', value: LIBRARY_SIZE, children: [] });
+  });
+
+  it('points at the tag in your own file, as there is no file of the package to open', () => {
+    expect(find('Link')).toMatchObject({ file: page, line: 4 });
+  });
+
+  it('knows that a package leaf is client code only when client code renders it', () => {
+    expect(find('Link').runsOn).toBeUndefined();
+    expect(find('Icon').runsOn).toBe('client');
+  });
+});
+

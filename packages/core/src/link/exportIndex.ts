@@ -8,7 +8,12 @@ import type { ModuleResolver } from './moduleResolver.js';
 export type TagTarget =
   /** A component of the project. `via` lists the other files the name was followed through. */
   | { kind: 'component'; file: FileId; name: string; via: FileId[] }
-  /** Nothing to draw and nothing to report: a package, a variable, a context provider. */
+  /**
+   * A component from a package, which is not read. `name` is what the package exports: 'Clock',
+   * 'Dialog.Root', or 'default'.
+   */
+  | { kind: 'package'; specifier: string; name: string }
+  /** Nothing to draw and nothing to report: a variable, a context provider, one of React's own tags. */
   | { kind: 'none' }
   /** The import should lead into the project, but there is no such file. */
   | { kind: 'unresolved-import'; specifier: string }
@@ -25,8 +30,19 @@ export interface ExportIndex {
 /** A name in a file, or a whole module (`import * as`). */
 type Binding = { file: FileId; name: string } | { file: FileId; name: '*' };
 
+/** An export of a package; `name` is '*' for the module as a whole. */
+type External = { specifier: string; name: string };
+
 /** Where following a name ended: at a binding, or outside the project. undefined: nowhere. */
-type Found = { binding: Binding; via: FileId[] } | 'package' | undefined;
+type Found = { binding: Binding; via: FileId[] } | External | undefined;
+
+const isExternal = (found: Found): found is External => !!found && 'specifier' in found;
+
+/** `React.Suspense`, `Fragment` and the like are not components worth a box. */
+const isDrawn = (external: External) => external.specifier !== 'react';
+
+/** The part `part` of a package export. */
+const partOf = (name: string, part: string) => (name === '*' ? part : `${name}.${part}`);
 
 /** The specifiers `facts` hands on to whoever imports it. Those files are needed to follow names. */
 export function forwardedSpecifiers(facts: FileFacts): string[] {
@@ -45,14 +61,17 @@ export function createExportIndex(
   factsOf: (file: FileId) => FileFacts | undefined,
   resolver: ModuleResolver,
 ): ExportIndex {
-  /** Goes to the module `specifier` names and continues there with `then`. */
-  function into(from: FileId, specifier: string, then: (file: FileId) => Found): Found {
+  /**
+   * Goes to the module `specifier` names and continues there with `then`. If that module is a
+   * package, the answer is its export `name`.
+   */
+  function into(from: FileId, specifier: string, name: string, then: (file: FileId) => Found): Found {
     const file = resolver.resolve(specifier, from);
     if (file === undefined) {
-      return resolver.isLocal(specifier) ? undefined : 'package';
+      return resolver.isLocal(specifier) ? undefined : { specifier, name };
     }
     const found = then(file);
-    return found && found !== 'package' ? { binding: found.binding, via: [file, ...found.via] } : found;
+    return found && !isExternal(found) ? { binding: found.binding, via: [file, ...found.via] } : found;
   }
 
   const wholeModule = (file: FileId): Found => ({ binding: { file, name: '*' }, via: [] });
@@ -72,7 +91,7 @@ export function createExportIndex(
     if (wanted === undefined) {
       return undefined;
     }
-    return into(file, specifier, (target) =>
+    return into(file, specifier, wanted, (target) =>
       wanted === '*' ? wholeModule(target) : followExport(target, wanted, seen),
     );
   }
@@ -91,29 +110,33 @@ export function createExportIndex(
     }
     const named = facts.reexports.find((r) => r.exported === name);
     if (named) {
-      return into(file, named.specifier, (target) =>
+      return into(file, named.specifier, named.imported!, (target) =>
         named.imported === '*' ? wholeModule(target) : followExport(target, named.imported!, seen),
       );
     }
     // `export * from` never passes on the default export.
-    let mayBeInPackage = false;
+    // Packages are not read, so of several that could have the name, the first is taken.
+    let fromPackage: External | undefined;
     for (const star of name === 'default' ? [] : facts.reexports) {
       if (star.exported === undefined) {
-        const found = into(file, star.specifier, (target) => followExport(target, name, seen));
-        if (found === 'package') {
-          mayBeInPackage = true;
+        const found = into(file, star.specifier, name, (target) => followExport(target, name, seen));
+        if (isExternal(found)) {
+          fromPackage ??= found;
         } else if (found) {
           return found;
         }
       }
     }
-    return mayBeInPackage ? 'package' : undefined;
+    return fromPackage;
   }
 
   /** The part `name` of what `found` points at: `Bar` in `<Foo.Bar>`. */
   function followPart(found: Found, name: string): Found {
-    if (!found || found === 'package') {
+    if (!found) {
       return found;
+    }
+    if (isExternal(found)) {
+      return { specifier: found.specifier, name: partOf(found.name, name) };
     }
     const { file } = found.binding;
     const seen = new Set<string>();
@@ -125,12 +148,12 @@ export function createExportIndex(
       const part = factsOf(file)?.members.find((m) => m.owner === owner && m.name === name);
       next = part && followLocal(file, part.local, seen);
     }
-    return next && next !== 'package' ? { binding: next.binding, via: [...found.via, ...next.via] } : next;
+    return next && !isExternal(next) ? { binding: next.binding, via: [...found.via, ...next.via] } : next;
   }
 
   /** `found` as a component, if that is what it is. */
   function asComponent(found: Found): Extract<TagTarget, { kind: 'component' }> | undefined {
-    if (!found || found === 'package') {
+    if (!found || isExternal(found)) {
       return undefined;
     }
     const { binding, via } = found;
@@ -143,26 +166,29 @@ export function createExportIndex(
     resolveTag(file, tag) {
       const [head = tag, ...parts] = tag.split('.');
       const imported = factsOf(file)?.imports.find((i) => i.local === head);
-      if (imported && resolver.resolve(imported.specifier, file) === undefined) {
-        const { specifier } = imported;
-        return resolver.isLocal(specifier) ? { kind: 'unresolved-import', specifier } : { kind: 'none' };
+      if (imported && resolver.resolve(imported.specifier, file) === undefined && resolver.isLocal(imported.specifier)) {
+        return { kind: 'unresolved-import', specifier: imported.specifier };
       }
 
       const found = parts.reduce(followPart, followLocal(file, head, new Set()));
+      if (isExternal(found)) {
+        const name = found.name === '*' ? head : found.name;
+        return isDrawn(found) ? { kind: 'package', specifier: found.specifier, name } : { kind: 'none' };
+      }
       const component = asComponent(found);
       if (component) {
         return component;
       }
       // Without an import there is no file that should have had it: a variable, or a context.
       const isContext = parts.at(-1) === 'Provider' || parts.at(-1) === 'Consumer';
-      return !imported || found === 'package' || isContext
+      return !imported || isContext
         ? { kind: 'none' }
         : { kind: 'unresolved-component', specifier: imported.specifier };
     },
 
     exportChain(file, name) {
       const found = followExport(file, name, new Set());
-      return found && found !== 'package' ? [file, ...found.via] : [file];
+      return found && !isExternal(found) ? [file, ...found.via] : [file];
     },
 
     passedOnDefault(file) {

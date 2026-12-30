@@ -39,8 +39,9 @@ const CellBox = memo(function CellBox({ cell, uses, hit, dimmed, marked, labelX,
   const label = node.kind === 'self' ? ownCode : node.name;
   const details = [
     node.name,
-    node.file,
-    `${node.value} lines`,
+    // A package leaf has no file or lines of its own; its file is where the tag is written.
+    node.from ? `from ${node.from}` : node.file,
+    node.from ? `used in ${node.file}, line ${node.line}` : `${node.value} lines`,
     uses > 1 ? `used in ${uses} places in the project` : '',
     node.runsOn === 'server' ? 'runs on the server' : '',
     node.runsOn === 'client' ? 'client code: sent to the browser' : '',
