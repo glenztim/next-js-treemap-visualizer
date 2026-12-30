@@ -106,6 +106,156 @@ body {
   color: var(--vscode-errorForeground, #f48771);
 }
 
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The thin bar with the arrow. It is all that is left of the details while they are closed. */
+.details-toggle {
+  flex: none;
+  width: 14px;
+  margin: 0 8px 8px 0;
+  border: 1px solid var(--border);
+  padding: 0;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--foreground);
+  background: none;
+}
+
+.details-toggle:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+/* Open, the bar is the left edge of the panel. */
+.details-toggle[aria-expanded='true'] {
+  margin-right: 0;
+  border-right: 0;
+}
+
+.details-toggle span {
+  display: inline-block;
+}
+
+.details {
+  box-sizing: border-box;
+  width: 280px;
+  margin: 0 8px 8px 0;
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+/* A narrow window, say with a file open beside the map: the panel goes underneath. */
+@media (max-width: 760px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .details-toggle {
+    width: auto;
+    height: 14px;
+    margin: 0 8px 8px;
+  }
+
+  .details-toggle[aria-expanded='true'] {
+    margin: 0 8px;
+    border-right: 1px solid var(--border);
+    border-bottom: 0;
+  }
+
+  /* The panel is below here, so the arrows point up and down. */
+  .details-toggle span {
+    transform: rotate(90deg);
+  }
+
+  .details {
+    width: auto;
+    height: 35%;
+    margin-left: 8px;
+  }
+}
+
+.details h2,
+.details h3 {
+  margin: 0;
+  font-size: 1em;
+}
+
+.details h2 {
+  font-size: 1.15em;
+}
+
+.details h3 {
+  margin-top: 12px;
+}
+
+.details p {
+  margin: 2px 0;
+}
+
+.details dl {
+  margin: 8px 0 0;
+}
+
+.details dl > div {
+  margin-bottom: 6px;
+}
+
+.details dt {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+.details dd {
+  margin: 0;
+}
+
+.details ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.details-muted {
+  opacity: 0.65;
+}
+
+.file-link {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 2px;
+  padding: 2px 4px;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  color: var(--vscode-textLink-foreground, #3794ff);
+  background: none;
+}
+
+.file-link:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+.file-link-current {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
 .map {
   position: relative;
   flex: 1;

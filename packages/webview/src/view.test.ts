@@ -230,7 +230,7 @@ describe('marks', () => {
 
 describe('readState', () => {
   it('takes back what was saved', () => {
-    const saved = { camera: { ...size, scale: 3, x: -5, y: -6 }, selected: 'a', marked: ['Card'], libraries: 'hidden' };
+    const saved = { camera: { ...size, scale: 3, x: -5, y: -6 }, selected: 'a', marked: ['Card'], libraries: 'hidden', detailsHidden: true };
     expect(readState(saved)).toEqual(saved);
   });
 

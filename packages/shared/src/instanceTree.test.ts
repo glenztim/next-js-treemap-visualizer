@@ -452,6 +452,11 @@ describe('buildInstanceTree: components from packages', () => {
     expect(link.children).toMatchObject([{ name: 'Menu', passedIn: true, runsOn: 'client' }]);
   });
 
+  it('remembers the tag each usage comes from', () => {
+    expect(find('Icon').usedAt).toEqual({ by: `${menu}#Menu`, edge: 0 });
+    expect(find('page.tsx').usedAt).toBeUndefined();
+  });
+
   it('knows that a package leaf is client code only when client code renders it', () => {
     expect(find('Link').runsOn).toBeUndefined();
     expect(find('Icon').runsOn).toBe('client');

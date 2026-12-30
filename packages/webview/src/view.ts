@@ -29,6 +29,8 @@ export interface ViewState {
   marked: string[];
   /** How boxes of package components are shown. Absent means 'nested'. */
   libraries?: Exclude<LibraryMode, 'nested'>;
+  /** Set when the details panel has been closed. */
+  detailsHidden?: boolean;
 }
 
 /**
@@ -268,7 +270,7 @@ export function toggleMark(view: ViewState, id: string): ViewState {
 
 /** The saved state, as far as it can be trusted: it may come from an older version. */
 export function readState(saved: unknown): ViewState {
-  const { camera, selected, marked, libraries } = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<ViewState>;
+  const { camera, selected, marked, libraries, detailsHidden } = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<ViewState>;
   const usable =
     camera &&
     [camera.x, camera.y, camera.width, camera.height, camera.scale].every(Number.isFinite) &&
@@ -280,5 +282,6 @@ export function readState(saved: unknown): ViewState {
     ...(typeof selected === 'string' && { selected }),
     ...(usable && { camera }),
     ...((libraries === 'flat' || libraries === 'hidden') && { libraries }),
+    ...(detailsHidden === true && { detailsHidden }),
   };
 }

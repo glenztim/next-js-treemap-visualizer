@@ -29,6 +29,11 @@ export interface InstanceNode {
    */
   file?: FileId;
   line?: number;
+  /**
+   * The tag this instance comes from: the component that writes it and the index of the edge in its
+   * `renders`. Absent for folders and route files.
+   */
+  usedAt?: { by: ComponentId; edge: number };
   /** For a 'framework' or 'external' leaf: the package it comes from, e.g. "next/link". */
   from?: string;
   /**
@@ -216,6 +221,7 @@ function rendered(
       name: target.name,
       value: isLibrary ? LIBRARY_SIZE : target.metrics.loc,
       defId: target.id,
+      usedAt: { by: component.id, edge: index },
       file: isLibrary ? component.file : target.file,
       line: isLibrary ? edge.line : target.startLine,
       ...(isLibrary && { from: target.file }),

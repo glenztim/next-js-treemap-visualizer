@@ -1,5 +1,7 @@
 import { buildInstanceTree, type ProjectModel } from '@nextmap/shared';
 import { useMemo } from 'react';
+import { describeBox } from './details';
+import { DetailsPanel } from './DetailsPanel';
 import { Legend } from './Legend';
 import { MapView } from './MapView';
 import { useHost } from './useHost';
@@ -28,6 +30,12 @@ function App() {
   const problem = error ?? built?.error;
   const selected = index?.nodes.get(view.selected ?? '')?.node;
   const selectedMark = selected && markId(selected);
+  const showDetails = !view.detailsHidden;
+  const toggleDetails = () => setView((v) => ({ ...v, detailsHidden: v.detailsHidden ? undefined : true }));
+  const details = useMemo(
+    () => (model && index ? describeBox(model, index, view.selected) : undefined),
+    [model, index, view.selected],
+  );
 
   return (
     <>
@@ -69,7 +77,12 @@ function App() {
         </div>
       </header>
       {problem && <p className="problem">{problem}</p>}
-      {index ? <MapView index={index} view={view} setView={setView} /> : <main className="map" />}
+      <div className="body">
+        <div className="map-column">
+          {index ? <MapView index={index} view={view} setView={setView} /> : <main className="map" />}
+        </div>
+        <DetailsPanel details={details} open={showDetails} onToggle={toggleDetails} />
+      </div>
     </>
   );
 }
