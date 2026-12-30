@@ -83,7 +83,8 @@ interface Unfold {
  *   without a component (route.ts, an image) is sized by the whole file.
  * - Every JSX usage becomes its own instance, sized by the component's own lines. All instances of
  *   one component share a `defId`.
- * - A component from a package is a leaf of a fixed small size (LIBRARY_SIZE).
+ * - A component from a package renders nothing that is known, and has a fixed small size
+ *   (LIBRARY_SIZE). It only has children if usages are written inside it (`enclosedBy`).
  * - A usage with `enclosedBy` goes inside the instance of that enclosing component, marked
  *   `passedIn`. Its own subtree is still unfolded from the component that renders it.
  * - Server or client is decided per instance, along the chain of RENDERING components, so a

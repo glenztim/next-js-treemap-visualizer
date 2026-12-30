@@ -179,25 +179,25 @@ describe('analyzeProject: components', () => {
     ].join('\n');
     const component = (name: string) => `export function ${name}({ children }) { return <div>{children}</div>; }`;
 
-    it('points a passed-in component at the edge of the project component around it', async () => {
+    it('points a passed-in component at the edge of the component around it', async () => {
       const model = await analyze({
         '/repo/src/app/layout.tsx': wrapped,
         [`/repo/${navbar}`]: component('Navbar'),
         '/repo/src/components/Providers.tsx': component('Providers'),
         '/repo/src/components/Footer.tsx': component('Footer'),
       });
-      // The npm ThemeProvider has a box but does not enclose anything, so Footer is not nested.
+      // The npm ThemeProvider encloses what is written inside it, like any component.
       expect(model.components['src/app/layout.tsx#RootLayout']?.renders).toEqual([
         { target: 'next-themes#ThemeProvider', line: 7 },
-        { target: 'src/components/Providers.tsx#Providers', line: 8 },
+        { target: 'src/components/Providers.tsx#Providers', line: 8, enclosedBy: 0 },
         { target: `${navbar}#Navbar`, line: 9, enclosedBy: 1 },
-        { target: 'src/components/Footer.tsx#Footer', line: 12 },
+        { target: 'src/components/Footer.tsx#Footer', line: 12, enclosedBy: 0 },
       ]);
     });
 
     it('walks past tags that cannot enclose anything', async () => {
       const model = await analyze({
-        '/repo/src/app/layout.tsx': wrapped.replace('<ThemeProvider>', '<Missing><ThemeProvider>'),
+        '/repo/src/app/layout.tsx': wrapped.replace('<Navbar />', '<Missing><Navbar /></Missing>'),
         [`/repo/${navbar}`]: component('Navbar'),
         '/repo/src/components/Providers.tsx': component('Providers'),
         '/repo/src/components/Footer.tsx': component('Footer'),

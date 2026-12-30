@@ -60,6 +60,13 @@ describe('layoutCells', () => {
     expect(cells.map((c) => c.node.key)).toEqual(['root', 'huge']);
   });
 
+  it('gives a library box no own code: there is none to show', () => {
+    const library: InstanceNode = { ...node('root', 5, [node('child', 100)]), kind: 'external' };
+    const cells = byKey(layoutCells(library, 800, 600));
+    expect(cells['root/self']).toBeUndefined();
+    expect(cells['child']).toBeDefined();
+  });
+
   it("colours a parent's own code like the parent", () => {
     const parent: InstanceNode = { ...node('root', 100, [node('child', 100)]), runsOn: 'client' };
     expect(byKey(layoutCells(parent, 800, 600))['root/self']?.node.runsOn).toBe('client');

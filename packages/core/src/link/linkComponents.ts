@@ -124,23 +124,18 @@ function linkTags(
 ): RenderEdge[] {
   const edges: RenderEdge[] = [];
   const reported = new Set<string>();
-  /**
-   * For each tag linked to a project component (by its index in `component.jsx`), the index of its
-   * edge in `edges`. Only those can enclose others: a package box is a leaf.
-   */
+  /** For each tag that became an edge (by its index in `component.jsx`), that edge's index. */
   const edgeOfTag = new Map<number, number>();
 
   for (const [index, { tag, line, parent }] of component.jsx.entries()) {
     const target = exports.resolveTag(file, tag);
     if (target.kind === 'component' || target.kind === 'package') {
       const enclosedBy = enclosingEdge(component.jsx, edgeOfTag, parent);
-      let id: ComponentId;
-      if (target.kind === 'component') {
-        edgeOfTag.set(index, edges.length);
-        id = componentId(target.file, target.name);
-      } else {
-        id = packageLeaf(components, target, tag);
-      }
+      const id =
+        target.kind === 'component'
+          ? componentId(target.file, target.name)
+          : packageLeaf(components, target, tag);
+      edgeOfTag.set(index, edges.length);
       edges.push({ target: id, line, ...(enclosedBy !== undefined && { enclosedBy }) });
       continue;
     }
@@ -164,8 +159,8 @@ function linkTags(
 }
 
 /**
- * The edge of the nearest enclosing tag that became an edge itself. Tags that did not (npm
- * packages, unresolved imports) are walked past, so the answer is always a project component.
+ * The edge of the nearest enclosing tag that became an edge itself. Tags that did not (React's
+ * own, unresolved imports) are walked past.
  * A parent always comes before its children in `jsx`, so its edge is already known.
  */
 function enclosingEdge(

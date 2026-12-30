@@ -444,6 +444,14 @@ describe('buildInstanceTree: components from packages', () => {
     expect(find('Link')).toMatchObject({ file: page, line: 4 });
   });
 
+  it('puts what is written inside a package component into its box', () => {
+    const input = withPackages();
+    // <Link><Menu /></Link>
+    input.components[`${page}#Page`]!.renders[1]!.enclosedBy = 0;
+    const link = flatten(buildInstanceTree(input)).find((node) => node.name === 'Link')!;
+    expect(link.children).toMatchObject([{ name: 'Menu', passedIn: true, runsOn: 'client' }]);
+  });
+
   it('knows that a package leaf is client code only when client code renders it', () => {
     expect(find('Link').runsOn).toBeUndefined();
     expect(find('Icon').runsOn).toBe('client');

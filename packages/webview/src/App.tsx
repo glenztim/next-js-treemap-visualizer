@@ -4,14 +4,13 @@ import { Legend } from './Legend';
 import { MapView } from './MapView';
 import { useHost } from './useHost';
 import { useViewState } from './useViewState';
-import { indexTree, markId, toggleMark, withoutLibraries } from './view';
+import { arrangeLibraries, indexTree, markId, toggleMark, type LibraryMode } from './view';
 import { vscode } from './vscodeApi';
 
 /** A failure here should show up as a message, not as a blank panel. */
-function buildTree(model: ProjectModel, hideLibraries: boolean) {
+function buildTree(model: ProjectModel, libraries: LibraryMode) {
   try {
-    const tree = buildInstanceTree(model);
-    return { index: indexTree(hideLibraries ? withoutLibraries(tree) : tree) };
+    return { index: indexTree(arrangeLibraries(buildInstanceTree(model), libraries)) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
@@ -22,8 +21,8 @@ function App() {
   const [view, setView] = useViewState();
 
   // useMemo: recompute only when the inputs change, not on every render.
-  const hideLibraries = view.hideLibraries ?? false;
-  const built = useMemo(() => (model ? buildTree(model, hideLibraries) : undefined), [model, hideLibraries]);
+  const libraries = view.libraries ?? 'nested';
+  const built = useMemo(() => (model ? buildTree(model, libraries) : undefined), [model, libraries]);
   const index = built?.index;
 
   const problem = error ?? built?.error;
@@ -42,12 +41,20 @@ function App() {
           </span>
         )}
         <div className="actions">
-          <button
-            title="Boxes for components from packages (next/*, npm)"
-            onClick={() => setView((v) => ({ ...v, hideLibraries: !v.hideLibraries }))}
-          >
-            {hideLibraries ? 'Show libraries' : 'Hide libraries'}
-          </button>
+          <label title="Boxes for components from packages (next/*, npm)">
+            Libraries{' '}
+            <select
+              value={libraries}
+              onChange={(event) => {
+                const mode = event.target.value as LibraryMode;
+                setView((v) => ({ ...v, libraries: mode === 'nested' ? undefined : mode }));
+              }}
+            >
+              <option value="nested">Nested</option>
+              <option value="flat">Side by side</option>
+              <option value="hidden">Hidden</option>
+            </select>
+          </label>
           <button
             disabled={!selectedMark}
             title="Mark or unmark the outlined box"

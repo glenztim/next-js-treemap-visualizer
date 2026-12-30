@@ -27,15 +27,37 @@ export interface ViewState {
   selected?: string;
   /** What is marked, see markId(). */
   marked: string[];
-  /** Set to leave the boxes of package components off the map. */
-  hideLibraries?: boolean;
+  /** How boxes of package components are shown. Absent means 'nested'. */
+  libraries?: Exclude<LibraryMode, 'nested'>;
 }
 
-/** The tree without the leaves from packages (next/*, npm). Does not change the input. */
-export function withoutLibraries(node: InstanceNode): InstanceNode {
-  const children = node.children
-    .filter((child) => child.kind !== 'framework' && child.kind !== 'external')
-    .map(withoutLibraries);
+/**
+ * 'nested': a package component's box holds what is written inside it, as in the code. 'flat': that
+ * stands beside the box instead, which saves a level. 'hidden': no boxes for package components.
+ */
+export type LibraryMode = 'nested' | 'flat' | 'hidden';
+
+export function isLibrary(node: InstanceNode): boolean {
+  return node.kind === 'framework' || node.kind === 'external';
+}
+
+/**
+ * The tree as the library setting wants it. Only boxes of package components are taken apart; what
+ * they hold moves up, never off the map. Does not change the input.
+ */
+export function arrangeLibraries(node: InstanceNode, mode: LibraryMode): InstanceNode {
+  if (mode === 'nested') {
+    return node;
+  }
+  const children = node.children.flatMap((child) => {
+    const arranged = arrangeLibraries(child, mode);
+    if (!isLibrary(child)) {
+      return [arranged];
+    }
+    // What the box held is now wrapped by whatever wraps the box itself, if anything does.
+    const moved = arranged.children.map((inner) => ({ ...inner, passedIn: child.passedIn }));
+    return mode === 'flat' ? [{ ...arranged, children: [] }, ...moved] : moved;
+  });
   return { ...node, children };
 }
 
@@ -246,7 +268,7 @@ export function toggleMark(view: ViewState, id: string): ViewState {
 
 /** The saved state, as far as it can be trusted: it may come from an older version. */
 export function readState(saved: unknown): ViewState {
-  const { camera, selected, marked, hideLibraries } = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<ViewState>;
+  const { camera, selected, marked, libraries } = (typeof saved === 'object' && saved !== null ? saved : {}) as Partial<ViewState>;
   const usable =
     camera &&
     [camera.x, camera.y, camera.width, camera.height, camera.scale].every(Number.isFinite) &&
@@ -257,6 +279,6 @@ export function readState(saved: unknown): ViewState {
     marked: Array.isArray(marked) ? marked.filter((id) => typeof id === 'string') : [],
     ...(typeof selected === 'string' && { selected }),
     ...(usable && { camera }),
-    ...(hideLibraries === true && { hideLibraries }),
+    ...((libraries === 'flat' || libraries === 'hidden') && { libraries }),
   };
 }

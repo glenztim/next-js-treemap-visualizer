@@ -209,7 +209,7 @@ describe('following names to their component', () => {
       expect(targets).toEqual([]);
     });
 
-    it('never puts anything inside a package box, but puts them inside project wrappers', async () => {
+    it('puts what is written inside a package component inside its box', async () => {
       const { model } = await renderedByPage({
         [page]: pageWith(
           "import { Card } from '../card';\nimport { Dialog, Icon } from 'kit';",
@@ -221,7 +221,7 @@ describe('following names to their component', () => {
       expect(renders?.map((edge) => [edge.target, edge.enclosedBy])).toEqual([
         ['card.tsx#Card', undefined],
         ['kit#Dialog', 0],
-        ['kit#Icon', 0],
+        ['kit#Icon', 1],
       ]);
     });
   });

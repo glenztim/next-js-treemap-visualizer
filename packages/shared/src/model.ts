@@ -150,8 +150,9 @@ export interface RenderEdge {
    * in the SAME `renders` array, of the edge to that enclosing component (always a smaller index).
    *
    * The target is then passed in: the rendering component creates it and the wrapper only places it,
-   * the wrapper does not render it itself. DOM elements, fragments and tags that are not project
-   * components (npm packages, unresolved imports) are skipped when looking for the enclosing edge.
+   * the wrapper does not render it itself. The wrapper may be a project component or one from a
+   * package. DOM elements, fragments and tags without an edge of their own (React's own, unresolved
+   * imports) are skipped when looking for the enclosing edge.
    * Absent for a tag that stands directly in the component's own output.
    */
   enclosedBy?: number;

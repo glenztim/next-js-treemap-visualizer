@@ -12,7 +12,7 @@ import {
   readState,
   revealBox,
   toggleMark,
-  withoutLibraries,
+  arrangeLibraries,
   zoomCamera,
   type Camera,
 } from './view';
@@ -150,13 +150,44 @@ describe('labelShift', () => {
   });
 });
 
-describe('withoutLibraries', () => {
-  it('takes out the boxes from packages, wherever they are', () => {
-    const library: InstanceNode = { ...node('link'), kind: 'framework' };
-    const icon: InstanceNode = { ...node('icon'), kind: 'external' };
-    const pruned = withoutLibraries(node('root', [node('card', [icon, node('title')]), library]));
-    expect(indexTree(pruned).nodes.size).toBe(3);
-    expect([...indexTree(pruned).nodes.keys()]).toEqual(['root', 'card', 'title']);
+describe('arrangeLibraries', () => {
+  const library = (key: string, children: InstanceNode[] = [], passedIn = false): InstanceNode => ({
+    ...node(key, children),
+    kind: 'external',
+    ...(passedIn && { passedIn }),
+  });
+  const passed = (key: string): InstanceNode => ({ ...node(key), passedIn: true });
+  // root ─ card ─ icon, title
+  //      └ map ─ source ─ layer
+  const input = node('root', [
+    node('card', [library('icon'), node('title')]),
+    library('map', [library('source', [passed('layer')], true)]),
+  ]);
+  const shape = (tree: InstanceNode): unknown =>
+    tree.children.map((c) => (c.children.length ? { [c.key]: shape(c) } : c.key));
+
+  it('leaves the tree alone when libraries are nested', () => {
+    expect(arrangeLibraries(input, 'nested')).toBe(input);
+  });
+
+  it('puts what a library box holds beside it', () => {
+    expect(shape(arrangeLibraries(input, 'flat'))).toEqual([{ card: ['icon', 'title'] }, 'map', 'source', 'layer']);
+  });
+
+  it('takes out the library boxes, but keeps what was inside them', () => {
+    expect(shape(arrangeLibraries(input, 'hidden'))).toEqual([{ card: ['title'] }, 'layer']);
+  });
+
+  it('only calls a moved box passed in if a box of your own code still wraps it', () => {
+    expect(arrangeLibraries(input, 'hidden').children[1]?.passedIn).toBeUndefined();
+    // <Card><Kit><Title /></Kit></Card>: the title is still passed into the card.
+    const wrapped = node('root', [node('card', [library('kit', [passed('title')], true)])]);
+    expect(arrangeLibraries(wrapped, 'hidden').children[0]?.children[0]?.passedIn).toBe(true);
+  });
+
+  it('does not change the input', () => {
+    arrangeLibraries(input, 'hidden');
+    expect(input.children[1]?.children[0]?.children[0]?.passedIn).toBe(true);
   });
 });
 
@@ -199,11 +230,11 @@ describe('marks', () => {
 
 describe('readState', () => {
   it('takes back what was saved', () => {
-    const saved = { camera: { ...size, scale: 3, x: -5, y: -6 }, selected: 'a', marked: ['Card'], hideLibraries: true };
+    const saved = { camera: { ...size, scale: 3, x: -5, y: -6 }, selected: 'a', marked: ['Card'], libraries: 'hidden' };
     expect(readState(saved)).toEqual(saved);
   });
 
-  it.each([undefined, null, 'text', { marked: 'Card', camera: { scale: 2 }, selected: 3 }])(
+  it.each([undefined, null, 'text', { marked: 'Card', camera: { scale: 2 }, selected: 3, libraries: 'sideways' }])(
     'starts fresh from %j',
     (saved) => {
       expect(readState(saved)).toEqual({ marked: [] });

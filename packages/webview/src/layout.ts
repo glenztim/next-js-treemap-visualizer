@@ -2,6 +2,7 @@
 // React draws the result.
 import type { InstanceNode } from '@nextmap/shared';
 import { hierarchy, treemap, treemapResquarify } from 'd3-hierarchy';
+import { isLibrary } from './view';
 
 export interface Cell {
   node: InstanceNode;
@@ -36,7 +37,8 @@ function withSelfLeaves(node: InstanceNode): InstanceNode {
     return node;
   }
   const children = node.children.map(withSelfLeaves);
-  if (node.value > 0) {
+  // A library box's size is nominal: it has no code of its own to reserve room for.
+  if (node.value > 0 && !isLibrary(node)) {
     const { runsOn } = node;
     children.push({ key: `${node.key}/self`, kind: 'self', name: node.name, value: node.value, runsOn, children: [] });
   }
